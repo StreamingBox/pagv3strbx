@@ -170,17 +170,30 @@ export default function AdminExpirations() {
         }
     }
 
-    async function toggleAttended(id, currentStatus) {
+    async function toggleAttended(id, nextAttended, willReleaseProfile = false) {
+        if (nextAttended && willReleaseProfile && !window.confirm(
+            "Esto terminará ahora la suscripción, quitará el vínculo al perfil y lo liberará para cargarlo de nuevo. El cliente perderá acceso de inmediato. ¿Continuar?"
+        )) return;
+
         setSavingIds(prev => prev.includes(id) ? prev : [...prev, id]);
         try {
-            const is_attended = currentStatus ? 0 : 1;
-            await apiFetch(`/admin/orders/${id}/attend`, {
+            const result = await apiFetch(`/admin/orders/${id}/attend`, {
                 method: "POST",
-                body: JSON.stringify({ is_attended })
+                body: JSON.stringify({ is_attended: nextAttended })
             });
 
             // Mantener la fila en su lugar evita saltos de la tabla y clics en la cuenta equivocada.
-            setItems(prev => prev.map(item => item.id === id ? { ...item, is_attended } : item));
+            setItems(prev => prev.map(item => item.id === id ? {
+                ...item,
+                is_attended: nextAttended,
+                ...(result.profileReleased ? {
+                    platform_account_id: null,
+                    account_email: null,
+                    account_password: null,
+                    profile_number: null,
+                    profile_released: 1,
+                } : {}),
+            } : item));
         } catch (e) {
             alert(e.message || "Error cambiando estado");
         } finally {
@@ -208,7 +221,9 @@ export default function AdminExpirations() {
                 throw new Error("No encontre una columna ID con vencimientos para marcar.");
             }
 
-            const confirmed = window.confirm(`Se marcaran como atendidos ${ids.length} vencimientos del archivo. ¿Continuar?`);
+            const confirmed = window.confirm(
+                `Se marcarán como atendidos ${ids.length} vencimientos. Las suscripciones con perfil vinculado terminarán ahora, se quitará el vínculo y el perfil quedará liberado para una nueva carga. Si uno sigue en uso, se cancelará toda la operación. ¿Continuar?`
+            );
             if (!confirmed) return;
 
             const result = await apiFetch("/admin/orders/attend-bulk", {
@@ -218,9 +233,21 @@ export default function AdminExpirations() {
             });
 
             const importedIds = new Set(ids);
-            setItems(prev => prev.map(item => importedIds.has(Number(item.id)) ? { ...item, is_attended: 1 } : item));
+            const releasedIds = new Set((result.releasedIds || []).map(Number));
+            setItems(prev => prev.map(item => importedIds.has(Number(item.id)) ? {
+                ...item,
+                is_attended: 1,
+                ...(releasedIds.has(Number(item.id)) ? {
+                    platform_account_id: null,
+                    account_email: null,
+                    account_password: null,
+                    profile_number: null,
+                    profile_released: 1,
+                } : {}),
+            } : item));
             setImportSummary(
                 `Carga lista: ${result.updated || 0} marcados, ${result.alreadyAttended || 0} ya estaban atendidos` +
+                (result.releasedProfiles ? `, ${result.releasedProfiles} perfiles liberados` : "") +
                 (result.notFound ? `, ${result.notFound} no encontrados` : "") + "."
             );
         } catch (e) {

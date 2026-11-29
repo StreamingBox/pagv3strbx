@@ -14,6 +14,7 @@ const {
     buildLaterSubscriptionExclusionSql,
     buildPendingExpirationCountQuery,
 } = require("../services/expirationQuery.service");
+const { attendExpiration, RELEASE_REASON } = require("../services/expirationAttendance.service");
 
 const router = express.Router();
 
@@ -429,6 +430,11 @@ router.get("/admin/orders-expiring", requireAuth, requireRole("admin"), async (r
                s.price,
                s.currency,
                s.is_attended,
+               EXISTS (
+                   SELECT 1 FROM account_release_logs released
+                    WHERE released.subscription_id = s.id
+                      AND released.reason = '${RELEASE_REASON}'
+               ) AS profile_released,
                u.email AS user_email,
                p.name AS platform_name,
                p.slug AS platform_slug,
@@ -487,36 +493,40 @@ router.get("/admin/orders-expiring", requireAuth, requireRole("admin"), async (r
     }
 });
 
-// ✅ Toggle is_attended
+// Mark the expiration attended and release its linked inventory profile atomically.
 router.post("/admin/orders/:id/attend", requireAuth, requireRole("admin"), async (req, res) => {
+    const conn = await pool.getConnection();
     try {
-        const orderId = Number(req.params.id);
-        const { is_attended } = req.body;
+        const subscriptionId = Number(req.params.id);
+        const requested = req.body?.is_attended;
 
-        if (!Number.isInteger(orderId) || orderId <= 0) {
-            return res.status(400).json({ message: "ID de pedido inválido." });
+        if (!Number.isInteger(subscriptionId) || subscriptionId <= 0) {
+            return res.status(400).json({ message: "ID de vencimiento inválido." });
+        }
+        if (![true, false, 0, 1, "0", "1"].includes(requested)) {
+            return res.status(400).json({ message: "Indica si el vencimiento queda atendido." });
         }
 
-        const attendedValue = is_attended ? 1 : 0;
-        await pool.query(
-            `UPDATE subscriptions
-                SET is_attended = ?,
-                    expiration_hidden_at = CASE
-                        WHEN ? = 1 THEN COALESCE(expiration_hidden_at, UTC_TIMESTAMP())
-                        ELSE NULL
-                    END
-              WHERE id = ?`,
-            [attendedValue, attendedValue, orderId]
-        );
-        return res.json({ ok: true });
+        await conn.beginTransaction();
+        const result = await attendExpiration(conn, {
+            subscriptionId,
+            adminUserId: req.user?.id || null,
+            isAttended: requested === true || requested === 1 || requested === "1",
+        });
+        await conn.commit();
+        return res.json({ ok: true, ...result });
     } catch (err) {
-        console.error("Error en POST /admin/orders/:id/attend:", err);
-        return res.status(500).json({ message: "Error actualizando estado." });
+        await conn.rollback();
+        if (!err.status || err.status >= 500) console.error("Error en POST /admin/orders/:id/attend:", err);
+        return res.status(err.status || 500).json({ message: err.message || "Error actualizando estado." });
+    } finally {
+        conn.release();
     }
 });
 
 // ✅ Bulk attend expirations (Admin)
 router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), async (req, res) => {
+    const conn = await pool.getConnection();
     try {
         const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
         const uniqueIds = Array.from(new Set(
@@ -534,37 +544,48 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
         }
 
         const placeholders = uniqueIds.map(() => "?").join(",");
-        const [existingRows] = await pool.query(
-            `SELECT id, is_attended FROM subscriptions WHERE id IN (${placeholders})`,
+        await conn.beginTransaction();
+        const [existingRows] = await conn.query(
+            `SELECT id FROM subscriptions WHERE id IN (${placeholders}) ORDER BY id FOR UPDATE`,
             uniqueIds
         );
 
         const foundIds = new Set(existingRows.map((row) => Number(row.id)));
         const notFoundIds = uniqueIds.filter((id) => !foundIds.has(id));
-        const alreadyAttended = existingRows.filter((row) => Number(row.is_attended) === 1).length;
+        let updated = 0;
+        let alreadyAttended = 0;
+        const releasedIds = [];
+        for (const row of existingRows) {
+            const result = await attendExpiration(conn, {
+                subscriptionId: Number(row.id),
+                adminUserId: req.user?.id || null,
+                isAttended: true,
+            });
+            if (result.alreadyAttended) alreadyAttended += 1;
+            else updated += 1;
+            if (result.profileReleased) releasedIds.push(Number(row.id));
+        }
 
-        const [result] = await pool.query(
-            `UPDATE subscriptions
-             SET is_attended = 1,
-                 expiration_hidden_at = COALESCE(expiration_hidden_at, UTC_TIMESTAMP())
-             WHERE id IN (${placeholders})
-               AND COALESCE(is_attended, 0) = 0`,
-            uniqueIds
-        );
+        await conn.commit();
 
         return res.json({
             ok: true,
             requested: rawIds.length,
             unique: uniqueIds.length,
             found: existingRows.length,
-            updated: Number(result?.affectedRows || 0),
+            updated,
             alreadyAttended,
+            releasedProfiles: releasedIds.length,
+            releasedIds,
             notFound: notFoundIds.length,
             notFoundIds: notFoundIds.slice(0, 25),
         });
     } catch (err) {
-        console.error("Error en POST /admin/orders/attend-bulk:", err);
-        return res.status(500).json({ message: "Error actualizando vencimientos masivos." });
+        await conn.rollback();
+        if (!err.status || err.status >= 500) console.error("Error en POST /admin/orders/attend-bulk:", err);
+        return res.status(err.status || 500).json({ message: err.message || "Error actualizando vencimientos masivos." });
+    } finally {
+        conn.release();
     }
 });
 

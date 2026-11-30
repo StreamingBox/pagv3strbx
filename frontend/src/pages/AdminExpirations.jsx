@@ -222,7 +222,7 @@ export default function AdminExpirations() {
             }
 
             const confirmed = window.confirm(
-                `Se marcarán como atendidos ${ids.length} vencimientos. Las suscripciones con perfil vinculado terminarán ahora, se quitará el vínculo y el perfil quedará liberado para una nueva carga. Si uno sigue en uso, se cancelará toda la operación. ¿Continuar?`
+                `Se procesarán ${ids.length} vencimientos. Las suscripciones liberadas terminarán ahora y se quitará el vínculo al perfil. Si un perfil sigue en uso por otra suscripción activa, solo se omitirá esa fila; las demás continuarán. ¿Continuar?`
             );
             if (!confirmed) return;
 
@@ -232,9 +232,9 @@ export default function AdminExpirations() {
                 timeoutMs: 60000,
             });
 
-            const importedIds = new Set(ids);
+            const processedIds = new Set((result.processedIds || []).map(Number));
             const releasedIds = new Set((result.releasedIds || []).map(Number));
-            setItems(prev => prev.map(item => importedIds.has(Number(item.id)) ? {
+            setItems(prev => prev.map(item => processedIds.has(Number(item.id)) ? {
                 ...item,
                 is_attended: 1,
                 ...(releasedIds.has(Number(item.id)) ? {
@@ -245,10 +245,14 @@ export default function AdminExpirations() {
                     profile_released: 1,
                 } : {}),
             } : item));
+            const blockedDetails = result.blockedIds?.length
+                ? ` Perfiles aún en uso; filas omitidas: ${result.blockedIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.blockedIds.length > 12 ? ` y ${result.blockedIds.length - 12} más` : ""}.`
+                : "";
             setImportSummary(
-                `Carga lista: ${result.updated || 0} marcados, ${result.alreadyAttended || 0} ya estaban atendidos` +
+                `Carga terminada: ${result.updated || 0} atendidos, ${result.alreadyAttended || 0} ya estaban atendidos` +
                 (result.releasedProfiles ? `, ${result.releasedProfiles} perfiles liberados` : "") +
-                (result.notFound ? `, ${result.notFound} no encontrados` : "") + "."
+                (result.notFound ? `, ${result.notFound} IDs no encontrados` : "") +
+                (result.blocked ? `, ${result.blocked} omitidos por seguir en uso.` : ".") + blockedDetails
             );
         } catch (e) {
             alert(e.message || "Error importando vencimientos");

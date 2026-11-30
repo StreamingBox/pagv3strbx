@@ -555,15 +555,27 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
         let updated = 0;
         let alreadyAttended = 0;
         const releasedIds = [];
+        const processedIds = [];
+        const blockedIds = [];
         for (const row of existingRows) {
-            const result = await attendExpiration(conn, {
-                subscriptionId: Number(row.id),
-                adminUserId: req.user?.id || null,
-                isAttended: true,
-            });
-            if (result.alreadyAttended) alreadyAttended += 1;
-            else updated += 1;
-            if (result.profileReleased) releasedIds.push(Number(row.id));
+            await conn.query("SAVEPOINT attend_expiration_row");
+            try {
+                const result = await attendExpiration(conn, {
+                    subscriptionId: Number(row.id),
+                    adminUserId: req.user?.id || null,
+                    isAttended: true,
+                });
+                await conn.query("RELEASE SAVEPOINT attend_expiration_row");
+                processedIds.push(Number(row.id));
+                if (result.alreadyAttended) alreadyAttended += 1;
+                else updated += 1;
+                if (result.profileReleased) releasedIds.push(Number(row.id));
+            } catch (rowError) {
+                await conn.query("ROLLBACK TO SAVEPOINT attend_expiration_row");
+                await conn.query("RELEASE SAVEPOINT attend_expiration_row");
+                if (rowError.code !== "PROFILE_IN_USE") throw rowError;
+                blockedIds.push(Number(row.id));
+            }
         }
 
         await conn.commit();
@@ -575,8 +587,11 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
             found: existingRows.length,
             updated,
             alreadyAttended,
+            processedIds,
             releasedProfiles: releasedIds.length,
             releasedIds,
+            blocked: blockedIds.length,
+            blockedIds,
             notFound: notFoundIds.length,
             notFoundIds: notFoundIds.slice(0, 25),
         });

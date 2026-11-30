@@ -15,7 +15,7 @@ function installMockModule(filename, exports) {
     return { resolved, previous };
 }
 
-test("expiration attend routes commit a single release and roll back a conflicting bulk batch", async () => {
+test("expiration attend routes commit single releases and continue bulk imports past profile conflicts", async () => {
     const events = [];
     const attendanceCalls = [];
     let existingRows = [];
@@ -27,7 +27,11 @@ test("expiration attend routes commit a single release and roll back a conflicti
         release() { events.push("release"); },
         async query(sql) {
             if (sql.includes("SELECT id FROM subscriptions WHERE id IN")) return [existingRows, []];
-            throw new Error("Unexpected test query");
+            if (sql === "SAVEPOINT attend_expiration_row") events.push("savepoint");
+            else if (sql === "ROLLBACK TO SAVEPOINT attend_expiration_row") events.push("rollback-savepoint");
+            else if (sql === "RELEASE SAVEPOINT attend_expiration_row") events.push("release-savepoint");
+            else throw new Error("Unexpected test query");
+            return [[], []];
         },
     };
     const pool = {
@@ -85,6 +89,7 @@ test("expiration attend routes commit a single release and roll back a conflicti
             if (args.subscriptionId === 92) {
                 const error = new Error("El perfil sigue vinculado a otra suscripcion activa; no se libero.");
                 error.status = 409;
+                error.code = "PROFILE_IN_USE";
                 throw error;
             }
             return { isAttended: true, profileReleased: true, releasedAccountId: 901 };
@@ -95,9 +100,28 @@ test("expiration attend routes commit a single release and roll back a conflicti
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ ids: [91, 91, 92] }),
         });
-        assert.equal(bulk.status, 409);
-        assert.match((await bulk.json()).message, /otra suscripcion activa/);
-        assert.deepEqual(events, ["begin", "rollback", "release"]);
+        assert.equal(bulk.status, 200);
+        assert.deepEqual(await bulk.json(), {
+            ok: true,
+            requested: 3,
+            unique: 2,
+            found: 2,
+            updated: 1,
+            alreadyAttended: 0,
+            processedIds: [91],
+            releasedProfiles: 1,
+            releasedIds: [91],
+            blocked: 1,
+            blockedIds: [92],
+            notFound: 0,
+            notFoundIds: [],
+        });
+        assert.deepEqual(events, [
+            "begin",
+            "savepoint", "release-savepoint",
+            "savepoint", "rollback-savepoint", "release-savepoint",
+            "commit", "release",
+        ]);
         assert.deepEqual(attendanceCalls.map((call) => call.subscriptionId), [91, 92]);
 
         const forbidden = await fetch(`${baseUrl}/813/attend`, {

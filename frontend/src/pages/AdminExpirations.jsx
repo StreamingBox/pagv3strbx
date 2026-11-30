@@ -172,7 +172,7 @@ export default function AdminExpirations() {
 
     async function toggleAttended(id, nextAttended, willReleaseProfile = false) {
         if (nextAttended && willReleaseProfile && !window.confirm(
-            "Esto terminará ahora la suscripción, quitará el vínculo al perfil y lo liberará para cargarlo de nuevo. El cliente perderá acceso de inmediato. ¿Continuar?"
+            "Esto finalizará ahora la suscripción, quitará su vínculo al perfil y dejará la cuenta vencida, fuera de venta y sin stock disponible. El cliente perderá acceso de inmediato. ¿Continuar?"
         )) return;
 
         setSavingIds(prev => prev.includes(id) ? prev : [...prev, id]);
@@ -222,7 +222,7 @@ export default function AdminExpirations() {
             }
 
             const confirmed = window.confirm(
-                `Se procesarán ${ids.length} vencimientos. Las suscripciones liberadas terminarán ahora y se quitará el vínculo al perfil. Si un perfil sigue en uso por otra suscripción activa, solo se omitirá esa fila; las demás continuarán. ¿Continuar?`
+                `Se procesarán ${ids.length} vencimientos. Las suscripciones atendidas finalizarán y sus cuentas quedarán vencidas y fuera de venta; esta carga no agrega stock de reemplazo. Si un perfil sigue en uso por otra suscripción activa, solo se omitirá esa fila; las demás continuarán. ¿Continuar?`
             );
             if (!confirmed) return;
 
@@ -248,11 +248,14 @@ export default function AdminExpirations() {
             const blockedDetails = result.blockedIds?.length
                 ? ` Perfiles aún en uso; filas omitidas: ${result.blockedIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.blockedIds.length > 12 ? ` y ${result.blockedIds.length - 12} más` : ""}.`
                 : "";
+            const expiredDetails = result.releasedIds?.length
+                ? ` Cuentas vencidas y fuera de venta (sin reemplazo cargado en este proceso): ${result.releasedIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.releasedIds.length > 12 ? ` y ${result.releasedIds.length - 12} más` : ""}.`
+                : "";
             setImportSummary(
                 `Carga terminada: ${result.updated || 0} atendidos, ${result.alreadyAttended || 0} ya estaban atendidos` +
-                (result.releasedProfiles ? `, ${result.releasedProfiles} perfiles liberados` : "") +
+                (result.releasedProfiles ? `, ${result.releasedProfiles} cuentas vencidas y fuera de venta` : "") +
                 (result.notFound ? `, ${result.notFound} IDs no encontrados` : "") +
-                (result.blocked ? `, ${result.blocked} omitidos por seguir en uso.` : ".") + blockedDetails
+                (result.blocked ? `, ${result.blocked} omitidos por seguir en uso.` : ".") + expiredDetails + blockedDetails
             );
         } catch (e) {
             alert(e.message || "Error importando vencimientos");

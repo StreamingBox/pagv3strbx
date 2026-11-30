@@ -27,7 +27,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
             [subscriptionId, RELEASE_REASON]
         );
         if (releaseRows.length) {
-            throw httpError("El perfil ya fue liberado; este vencimiento no se puede desmarcar.", 409, "PROFILE_RELEASED");
+            throw httpError("La suscripcion ya fue finalizada y la cuenta quedo fuera de venta; este vencimiento no se puede desmarcar.", 409, "PROFILE_RELEASED");
         }
 
         await conn.query(
@@ -77,7 +77,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
         [accountId, subscriptionId]
     );
     if (otherActiveSubscriptions.length) {
-        throw httpError("El perfil sigue vinculado a otra suscripcion activa; no se libero.", 409, "PROFILE_IN_USE");
+        throw httpError("El perfil sigue vinculado a otra suscripcion activa; no se puede cerrar este vencimiento.", 409, "PROFILE_IN_USE");
     }
 
     const [orders] = await conn.query(

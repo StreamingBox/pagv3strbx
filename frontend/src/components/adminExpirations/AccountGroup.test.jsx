@@ -56,17 +56,18 @@ describe("AccountGroup renewal action", () => {
         expect(navigate).toHaveBeenCalledWith("/admin/renewals", { state: { orderId: 7288 } });
     });
 
-    it("releases the linked profile when an already-attended legacy row is processed", () => {
+    it("closes the linked account when an already-attended legacy row is processed", () => {
         const { toggleAttended } = renderAccountGroup(1);
-        fireEvent.click(screen.getByRole("button", { name: "Liberar perfil" }));
+        fireEvent.click(screen.getByRole("button", { name: "Cerrar cuenta" }));
 
         expect(toggleAttended).toHaveBeenCalledWith(7288, 1, true);
     });
 
-    it("keeps a released profile final and visibly detached", () => {
+    it("shows an attended released account as expired and unavailable for sale", () => {
         renderAccountGroup(1, vi.fn(), { platform_account_id: null, profile_released: 1 });
 
-        expect(screen.getAllByText("Perfil liberado")).toHaveLength(2);
-        expect(screen.getByRole("button", { name: "Perfil liberado" })).toBeDisabled();
+        expect(screen.getByText("Vencida · fuera de venta")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Atendida · vencida" })).toBeDisabled();
+        expect(screen.queryByText(/liberad/i)).not.toBeInTheDocument();
     });
 });

@@ -9,6 +9,7 @@ const {
     bogotaDateSql,
     formatDateOnlyBogota,
     parseDateOnly,
+    toSqlDateStart,
     toSqlDateTime,
 } = require("../utils/date");
 const {
@@ -1138,7 +1139,7 @@ async function patchInventory(id, body = {}, options = {}) {
         const params = [];
         const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
         let syncActiveSubscriptionExpiry = false;
-        let activeSubscriptionExpiry = null;
+        let activeSubscriptionContractExpiry = null;
 
         let nextEmail = current.email;
         let nextPassword = current.password;
@@ -1281,10 +1282,11 @@ async function patchInventory(id, body = {}, options = {}) {
                 err.status = 400;
                 throw err;
             }
-            activeSubscriptionExpiry = expOnly ? toSqlDateTime(bogotaDateOnlyToUtcEndOfDay(expOnly)) : null;
+            const inventoryExpiry = expOnly ? toSqlDateTime(bogotaDateOnlyToUtcEndOfDay(expOnly)) : null;
+            activeSubscriptionContractExpiry = expOnly ? toSqlDateStart(expOnly) : null;
             syncActiveSubscriptionExpiry = true;
             sets.push("expires_at = ?");
-            params.push(activeSubscriptionExpiry);
+            params.push(inventoryExpiry);
         }
 
         if (isIptvProduct({
@@ -1398,7 +1400,7 @@ async function patchInventory(id, body = {}, options = {}) {
                     SET expires_at = ?
                   WHERE platform_account_id = ?
                     AND status = 'active'`,
-                [activeSubscriptionExpiry, accountId]
+                [activeSubscriptionContractExpiry, accountId]
             );
         }
 

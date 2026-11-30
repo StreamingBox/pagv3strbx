@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 const pool = require("../src/db");
 const { patchInventory } = require("../src/services/inventory.service");
-const { bogotaDateOnlyToUtcEndOfDay, toSqlDateTime } = require("../src/utils/date");
+const { bogotaDateOnlyToUtcEndOfDay, toSqlDateStart, toSqlDateTime } = require("../src/utils/date");
 
 function createMockConnection() {
     const calls = [];
@@ -40,16 +40,19 @@ test("editing inventory expiry syncs linked active subscriptions in the same tra
     pool.getConnection = async () => connection;
 
     try {
-        await patchInventory(42, { expiresAt: "2026-12-30" });
+        await patchInventory(42, { expiresAt: "2027-01-01" });
 
-        const expectedExpiry = toSqlDateTime(bogotaDateOnlyToUtcEndOfDay("2026-12-30"));
+        const expectedInventoryExpiry = toSqlDateTime(bogotaDateOnlyToUtcEndOfDay("2027-01-01"));
+        const expectedSubscriptionExpiry = toSqlDateStart("2027-01-01");
         const accountUpdate = calls.find(({ sql }) => /UPDATE platform_accounts/.test(sql));
         const subscriptionUpdate = calls.find(({ sql }) => /UPDATE subscriptions/.test(sql));
 
-        assert.deepEqual(accountUpdate.params, [expectedExpiry, 42]);
+        assert.deepEqual(accountUpdate.params, [expectedInventoryExpiry, 42]);
+        assert.equal(expectedInventoryExpiry, "2027-01-02 04:59:59");
         assert.match(subscriptionUpdate.sql, /platform_account_id = \?/);
         assert.match(subscriptionUpdate.sql, /status = 'active'/);
-        assert.deepEqual(subscriptionUpdate.params, [expectedExpiry, 42]);
+        assert.deepEqual(subscriptionUpdate.params, [expectedSubscriptionExpiry, 42]);
+        assert.equal(subscriptionUpdate.params[0], "2027-01-01 00:00:00");
         assert.equal(connection.didRollback, undefined);
     } finally {
         pool.getConnection = originalGetConnection;

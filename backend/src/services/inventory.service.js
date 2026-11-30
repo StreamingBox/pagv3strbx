@@ -1137,6 +1137,8 @@ async function patchInventory(id, body = {}, options = {}) {
         const sets = [];
         const params = [];
         const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+        let syncActiveSubscriptionExpiry = false;
+        let activeSubscriptionExpiry = null;
 
         let nextEmail = current.email;
         let nextPassword = current.password;
@@ -1279,8 +1281,10 @@ async function patchInventory(id, body = {}, options = {}) {
                 err.status = 400;
                 throw err;
             }
+            activeSubscriptionExpiry = expOnly ? toSqlDateTime(bogotaDateOnlyToUtcEndOfDay(expOnly)) : null;
+            syncActiveSubscriptionExpiry = true;
             sets.push("expires_at = ?");
-            params.push(expOnly ? toSqlDateTime(bogotaDateOnlyToUtcEndOfDay(expOnly)) : null);
+            params.push(activeSubscriptionExpiry);
         }
 
         if (isIptvProduct({
@@ -1387,6 +1391,16 @@ async function patchInventory(id, body = {}, options = {}) {
              WHERE id = ?`,
             [...params, accountId]
         );
+
+        if (syncActiveSubscriptionExpiry) {
+            await conn.query(
+                `UPDATE subscriptions
+                    SET expires_at = ?
+                  WHERE platform_account_id = ?
+                    AND status = 'active'`,
+                [activeSubscriptionExpiry, accountId]
+            );
+        }
 
         await conn.commit();
         return { ok: true, totpUpdated };

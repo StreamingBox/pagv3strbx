@@ -1676,6 +1676,37 @@ async function notifySupportTicketAutoNoStock(ticket, masterAccount) {
     return sent.length;
 }
 
+function buildSupportAutoReplacementMessage(ticket, oldAccountEmail = "") {
+    const baseUrl = basePublicUrl();
+    return [
+        "✅ Reemplazo automático realizado",
+        "",
+        `Caso: ${ticket.ticketCode || "-"}`,
+        `Pedido: ${ticket.orderCode || (ticket.orderId ? `#${ticket.orderId}` : "-")}`,
+        `Suscripción: #${ticket.subscriptionId || "-"}`,
+        `Plataforma: ${ticket.platformName || "-"}`,
+        `Cliente: ${ticket.userName || ticket.userEmail || "-"}`,
+        `Cuenta anterior: ${oldAccountEmail || (ticket.oldAccountId ? `#${ticket.oldAccountId}` : "-")}`,
+        `Cuenta nueva: ${ticket.accountEmail || "-"} (#${ticket.newAccountId || "-"})`,
+        `Perfil: ${ticket.profileNumber ?? "-"}`,
+        "",
+        ticket.resolutionMessage || "No se recibió el detalle de las credenciales entregadas.",
+        "",
+        `Gestionar: ${baseUrl}/admin/support`,
+    ].join("\n");
+}
+
+async function notifySupportTicketAutoReplaced(ticket, oldAccountEmail = "") {
+    if (!ticket) return 0;
+    const sent = await notifyAuthorizedChats(buildSupportAutoReplacementMessage(ticket, oldAccountEmail));
+    if (!sent.length) {
+        const error = new Error("Telegram no entregó el aviso de autoreemplazo a ningún chat autorizado.");
+        error.code = "TELEGRAM_SUPPORT_REPLACEMENT_DELIVERY_FAILED";
+        throw error;
+    }
+    return sent.length;
+}
+
 async function notifyMonthlyPurchaseEnforcement({ periodStart, requiredTotal, users }) {
     if (!bot || AUTHORIZED.size === 0 || !Array.isArray(users) || users.length === 0) return 0;
     const periodLabel = new Intl.DateTimeFormat("es-CO", {
@@ -1736,6 +1767,11 @@ module.exports = {
     notifyOutOfStockPlatforms,
     notifySupportTicketCreated,
     notifySupportTicketAutoNoStock,
+    notifySupportTicketAutoReplaced,
     notifyMonthlyPurchaseEnforcement,
-    __testing: { isConfiguredAdmin, assertSaleNotificationDelivered },
+    __testing: {
+        isConfiguredAdmin,
+        assertSaleNotificationDelivered,
+        buildSupportAutoReplacementMessage,
+    },
 };

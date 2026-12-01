@@ -40,6 +40,19 @@ async function enqueueSaleNotification(conn, payload = {}) {
     });
 }
 
+async function enqueueSupportAutoReplacementNotification(conn, ticket, oldAccountEmail = "") {
+    const ticketId = Number(ticket?.id);
+    if (!Number.isSafeInteger(ticketId) || ticketId <= 0) {
+        throw new Error("Un ID de caso válido es obligatorio para notificar el autoreemplazo.");
+    }
+    return enqueueNotification(conn, {
+        channel: "telegram",
+        eventType: "support_auto_replaced",
+        dedupeKey: `support-auto-replaced:${ticketId}`,
+        payload: { ticket, oldAccountEmail },
+    });
+}
+
 async function buildOrderDeliveryPayload(orderId) {
     const [[order]] = await pool.query(
         `SELECT o.id, o.order_code, o.total, o.currency, u.name AS user_name, u.email AS user_email
@@ -199,6 +212,11 @@ async function dispatchNotification(item) {
         await notifySupportTicketAutoNoStock(payload.ticket, payload.masterAccount);
         return { ok: true, delivery: "telegram" };
     }
+    if (item.channel === "telegram" && item.event_type === "support_auto_replaced") {
+        const { notifySupportTicketAutoReplaced } = require("./telegramBot");
+        await notifySupportTicketAutoReplaced(payload.ticket, payload.oldAccountEmail);
+        return { ok: true, delivery: "telegram" };
+    }
     throw new Error(`Evento de notificación no soportado: ${item.event_type}`);
 }
 
@@ -299,6 +317,7 @@ function wakeNotificationOutbox(delayMs = 1200) {
 module.exports = {
     enqueueNotification,
     enqueueSaleNotification,
+    enqueueSupportAutoReplacementNotification,
     processNotificationOutbox,
     startNotificationOutbox,
     wakeNotificationOutbox,

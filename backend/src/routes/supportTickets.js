@@ -12,7 +12,10 @@ const {
     removeSupportAttachment,
     hasAllowedImageSignature,
 } = require("../utils/supportAttachmentStorage");
-const { enqueueNotification } = require("../services/notificationOutbox.service");
+const {
+    enqueueNotification,
+    enqueueSupportAutoReplacementNotification,
+} = require("../services/notificationOutbox.service");
 const { replaceSubscriptionAccount } = require("../services/accountReplacement.service");
 const { assertActiveSupportSubscription } = require("../services/supportSubscriptionEligibility.service");
 const { getSupportSubscriptionLookup } = require("../services/supportTicketAccess.service");
@@ -809,6 +812,11 @@ router.post("/support/tickets", requireAuth, supportUploadRateLimit, uploadEvide
         const ticket = await getTicketById(conn, result.insertId);
         if (autoResult.resolved) {
             await queueResolvedNotification(conn, ticket);
+            await enqueueSupportAutoReplacementNotification(
+                conn,
+                ticket,
+                autoResult.replacement?.subscription?.old_account_email || ""
+            );
         } else {
             await queueCreatedNotifications(conn, ticket, {
                 masterAccount: autoResult.masterAccount || null,

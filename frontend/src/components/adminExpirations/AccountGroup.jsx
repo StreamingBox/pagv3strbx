@@ -144,9 +144,9 @@ export default function AccountGroup({ group, getDaysLeft, renderDaysBadge, togg
                 const daysLeft = getDaysLeft(item);
                 const isSaving = savingIds.includes(item.id);
                 const isAttended = Number(item.is_attended) === 1;
-                const profileReleased = Number(item.profile_released) === 1;
+                const profileDisabled = Number(item.profile_disabled ?? item.profile_released) === 1;
                 const hasLinkedProfile = Number(item.platform_account_id) > 0;
-                const canUnattend = isAttended && !hasLinkedProfile && !profileReleased;
+                const canUnattend = isAttended && !hasLinkedProfile && !profileDisabled;
                 const isOutsideFilter =
                     attendedFilter === "0" ? !!item.is_attended :
                     attendedFilter === "1" ? !item.is_attended :
@@ -187,8 +187,8 @@ export default function AccountGroup({ group, getDaysLeft, renderDaysBadge, togg
                             {item.user_email}
                         </td>
                         <td style={{ padding: "12px 16px" }}>
-                            {profileReleased
-                                ? <span style={{ background: "rgba(239,68,68,0.12)", color: "#f87171", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>Vencida · fuera de venta</span>
+                            {profileDisabled
+                                ? <span style={{ background: "rgba(239,68,68,0.12)", color: "#f87171", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>Vencida · perfil deshabilitado</span>
                                 : item.profile_number
                                 ? <span style={{ background: "rgba(139,92,246,0.12)", color: "#a78bfa", border: "1px solid rgba(139,92,246,0.25)", borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>Perfil {item.profile_number}</span>
                                 : <span style={{ color: "var(--muted)", fontSize: 12 }}>—</span>
@@ -220,17 +220,17 @@ export default function AccountGroup({ group, getDaysLeft, renderDaysBadge, togg
                                 className="btn-ghost"
                                 style={{
                                     padding: "5px 10px", fontSize: 11, fontWeight: 700, borderRadius: 8,
-                                    color: profileReleased ? "#f87171" : (isAttended ? "#f59e0b" : "#10b981"),
-                                    background: profileReleased ? "rgba(239,68,68,0.1)" : (isAttended ? "rgba(245,158,11,0.1)" : "rgba(16,185,129,0.1)"),
-                                    border: `1px solid ${profileReleased ? "rgba(239,68,68,0.3)" : (isAttended ? "rgba(245,158,11,0.3)" : "rgba(16,185,129,0.3)")}`,
-                                    marginRight: 6, cursor: isSaving || profileReleased ? "not-allowed" : "pointer",
+                                    color: profileDisabled ? "#f87171" : (isAttended ? "#f59e0b" : "#10b981"),
+                                    background: profileDisabled ? "rgba(239,68,68,0.1)" : (isAttended ? "rgba(245,158,11,0.1)" : "rgba(16,185,129,0.1)"),
+                                    border: `1px solid ${profileDisabled ? "rgba(239,68,68,0.3)" : (isAttended ? "rgba(245,158,11,0.3)" : "rgba(16,185,129,0.3)")}`,
+                                    marginRight: 6, cursor: isSaving || profileDisabled ? "not-allowed" : "pointer",
                                     opacity: isSaving ? 0.7 : 1
                                 }}
-                                disabled={isSaving || profileReleased}
-                                title={profileReleased ? "Suscripción finalizada; la cuenta está vencida y no cuenta como stock disponible." : undefined}
+                                disabled={isSaving || profileDisabled}
+                                title={profileDisabled ? "Suscripción finalizada; el perfil está deshabilitado y conserva su venta e historial." : undefined}
                                 onClick={() => toggleAttended(item.id, canUnattend ? 0 : 1, hasLinkedProfile)}
                             >
-                                {isSaving ? "Guardando..." : profileReleased ? "Atendida · vencida" : canUnattend ? "Desmarcar ⟲" : isAttended && hasLinkedProfile ? "Cerrar cuenta" : hasLinkedProfile ? "Atender vencimiento" : "Atendida ✓"}
+                                {isSaving ? "Guardando..." : profileDisabled ? "Atendida · deshabilitada" : canUnattend ? "Desmarcar ⟲" : isAttended && hasLinkedProfile ? "Cerrar cuenta" : hasLinkedProfile ? "Atender vencimiento" : "Atendida ✓"}
                             </button>
                             <button
                                 className="btn"
@@ -239,11 +239,11 @@ export default function AccountGroup({ group, getDaysLeft, renderDaysBadge, togg
                                     background: "linear-gradient(135deg, #0da6f2 0%, #8b5cf6 100%)",
                                     border: "none", color: "#fff",
                                     boxShadow: "0 4px 14px rgba(13,166,242,0.3)",
-                                    cursor: isSaving || isAttended ? "not-allowed" : "pointer",
-                                    opacity: isSaving || isAttended ? 0.55 : 1
+                                    cursor: isSaving || isAttended || profileDisabled ? "not-allowed" : "pointer",
+                                    opacity: isSaving || isAttended || profileDisabled ? 0.55 : 1
                                 }}
-                                disabled={isSaving || isAttended}
-                                title={profileReleased ? "La cuenta está vencida y fuera de venta; esta suscripción ya no se puede renovar." : isAttended ? "Cuenta atendida. Desmárcala para habilitar la renovación." : undefined}
+                                disabled={isSaving || isAttended || profileDisabled}
+                                title={profileDisabled ? "El perfil está deshabilitado; conserva el historial y no se puede renovar." : isAttended ? "Cuenta atendida. Desmárcala para habilitar la renovación." : undefined}
                                 onClick={() => navigate(`/admin/renewals`, { state: { orderId: item.id } })}
                             >
                                 Renovar →

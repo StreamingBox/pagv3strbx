@@ -14,7 +14,8 @@ const {
     buildLaterSubscriptionExclusionSql,
     buildPendingExpirationCountQuery,
 } = require("../services/expirationQuery.service");
-const { attendExpiration, RELEASE_REASON } = require("../services/expirationAttendance.service");
+const { attendExpiration, DISABLE_REASON, LEGACY_RELEASE_REASON } = require("../services/expirationAttendance.service");
+const DISABLE_REASONS_SQL = [DISABLE_REASON, LEGACY_RELEASE_REASON].map((reason) => `'${reason.replace(/'/g, "''")}'`).join(", ");
 
 const router = express.Router();
 
@@ -431,10 +432,10 @@ router.get("/admin/orders-expiring", requireAuth, requireRole("admin"), async (r
                s.currency,
                s.is_attended,
                EXISTS (
-                   SELECT 1 FROM account_release_logs released
-                    WHERE released.subscription_id = s.id
-                      AND released.reason = '${RELEASE_REASON}'
-               ) AS profile_released,
+                   SELECT 1 FROM account_release_logs disabled
+                    WHERE disabled.subscription_id = s.id
+                      AND disabled.reason IN (${DISABLE_REASONS_SQL})
+               ) AS profile_disabled,
                u.email AS user_email,
                p.name AS platform_name,
                p.slug AS platform_slug,
@@ -554,7 +555,7 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
         const notFoundIds = uniqueIds.filter((id) => !foundIds.has(id));
         let updated = 0;
         let alreadyAttended = 0;
-        const releasedIds = [];
+        const disabledIds = [];
         const processedIds = [];
         const blockedIds = [];
         for (const row of existingRows) {
@@ -569,7 +570,7 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
                 processedIds.push(Number(row.id));
                 if (result.alreadyAttended) alreadyAttended += 1;
                 else updated += 1;
-                if (result.profileReleased) releasedIds.push(Number(row.id));
+                if (result.profileDisabled) disabledIds.push(Number(row.id));
             } catch (rowError) {
                 await conn.query("ROLLBACK TO SAVEPOINT attend_expiration_row");
                 await conn.query("RELEASE SAVEPOINT attend_expiration_row");
@@ -588,8 +589,8 @@ router.post("/admin/orders/attend-bulk", requireAuth, requireRole("admin"), asyn
             updated,
             alreadyAttended,
             processedIds,
-            releasedProfiles: releasedIds.length,
-            releasedIds,
+            disabledProfiles: disabledIds.length,
+            disabledIds,
             blocked: blockedIds.length,
             blockedIds,
             notFound: notFoundIds.length,

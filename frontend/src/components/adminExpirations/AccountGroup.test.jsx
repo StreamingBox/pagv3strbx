@@ -63,11 +63,12 @@ describe("AccountGroup renewal action", () => {
         expect(toggleAttended).toHaveBeenCalledWith(7288, 1, true);
     });
 
-    it("shows an attended released account as expired and unavailable for sale", () => {
-        renderAccountGroup(1, vi.fn(), { platform_account_id: null, profile_released: 1 });
+    it("shows an attended disabled account as expired and unavailable for sale without losing its linked sale", () => {
+        renderAccountGroup(1, vi.fn(), { profile_disabled: 1 });
 
-        expect(screen.getByText("Vencida · fuera de venta")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Atendida · vencida" })).toBeDisabled();
+        expect(screen.getByText("Vencida · perfil deshabilitado")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Atendida · deshabilitada" })).toBeDisabled();
+        expect(screen.getByText((_, element) => element?.tagName === "TD" && element.textContent.includes("#7288"))).toBeInTheDocument();
         expect(screen.queryByText(/liberad/i)).not.toBeInTheDocument();
     });
 });

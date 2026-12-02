@@ -77,12 +77,31 @@
 .availability-detail-heading > span { color: #f5c56b; font-size: 11px; }
 .availability-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .availability-detail-grid article { padding: 12px; border: 1px solid var(--stroke); border-radius: 6px; min-width: 0; }
+.availability-detail-grid article.free { border-color: rgba(41, 200, 142, .48); background: rgba(32, 184, 128, .09); }
+.availability-detail-grid article.occupied { border-color: rgba(65, 146, 244, .52); background: rgba(69, 135, 228, .12); }
+.availability-detail-grid article.review { border-color: rgba(233, 181, 76, .55); background: rgba(235, 174, 61, .1); }
+.availability-detail-grid article.unavailable { border-color: rgba(239, 68, 68, .42); background: rgba(239, 68, 68, .08); }
+.availability-detail-grid article.replaced { border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .09); }
+.availability-detail-grid article.missing { border-color: var(--stroke); background: rgba(255, 255, 255, .02); }
 .availability-detail-grid h3 { margin: 0; font-size: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .availability-detail-grid h3 span { color: var(--muted); font-size: 10px; }
 .availability-detail-grid .free h3 span { color: #45dca2; }
 .availability-detail-grid .occupied h3 span { color: #8fc4ff; }
+.availability-detail-grid .review h3 span { color: #f6c765; }
+.availability-detail-grid .unavailable h3 span { color: #ff9292; }
+.availability-detail-grid .replaced h3 span { color: #ffc05b; }
 .availability-detail-grid .duplicate h3 span { color: #ffd080; }
 .availability-detail-grid p { font-size: 12px; margin: 12px 0 5px; line-height: 1.6; }
+.availability-profile-legend { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.availability-profile-legend span { padding: 4px 8px; border: 1px solid var(--stroke); border-radius: 4px; font-size: 10px; font-weight: 800; }
+.availability-profile-legend .occupied { color: #8fc4ff; border-color: rgba(65, 146, 244, .52); background: rgba(69, 135, 228, .12); }
+.availability-profile-legend .review { color: #f6c765; border-color: rgba(233, 181, 76, .55); background: rgba(235, 174, 61, .1); }
+.availability-profile-legend .free { color: #45dca2; border-color: rgba(41, 200, 142, .48); background: rgba(32, 184, 128, .09); }
+.availability-profile-legend .unavailable { color: #ff9292; border-color: rgba(239, 68, 68, .42); background: rgba(239, 68, 68, .08); }
+.availability-profile-legend .replaced { color: #ffc05b; border-color: rgba(245, 158, 11, .5); background: rgba(245, 158, 11, .09); }
+.availability-profile-disable { display: inline-flex; align-items: center; gap: 5px; margin-top: 10px; padding: 6px 8px; border: 1px solid rgba(239, 68, 68, .45); border-radius: 4px; color: #ff9292; background: rgba(239, 68, 68, .1); font: inherit; font-size: 11px; font-weight: 800; cursor: pointer; }
+.availability-profile-disable:hover { background: rgba(239, 68, 68, .18); }
+.availability-profile-disable:disabled { opacity: .55; cursor: not-allowed; }
 .availability-empty { padding: 45px 15px; text-align: center; color: var(--muted); display: grid; justify-items: center; gap: 12px; }
 .availability-empty h2 { margin: 0; font-size: 16px; }
 .availability-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; color: var(--muted); font-size: 12px; }
@@ -95,6 +114,7 @@
 [data-theme="light"] .availability-profile.occupied { color: #1d62a9; }
 [data-theme="light"] .availability-profile.review, [data-theme="light"] .availability-profile.replaced { color: #956116; }
 [data-theme="light"] .availability-profile.duplicate, [data-theme="light"] .availability-detail-grid .duplicate { color: #875009; }
+[data-theme="light"] .availability-profile-disable { color: #a32333; }
 [data-theme="light"] .availability-duplicate-summary { color: #875009; }
 [data-theme="light"] .availability-totals .free strong, [data-theme="light"] .availability-count.free, [data-theme="light"] .availability-free-list { color: #08774e; }
 @media (max-width: 1200px) {

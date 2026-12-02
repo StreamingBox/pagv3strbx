@@ -1,4 +1,5 @@
-const RELEASE_REASON = "Liberacion automatica al marcar vencimiento como atendido";
+const DISABLE_REASON = "Deshabilitacion automatica al atender vencimiento";
+const LEGACY_RELEASE_REASON = "Liberacion automatica al marcar vencimiento como atendido";
 
 function httpError(message, status, code) {
     const error = new Error(message);
@@ -22,12 +23,12 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
         const [releaseRows] = await conn.query(
             `SELECT id
                FROM account_release_logs
-              WHERE subscription_id = ? AND reason = ?
+              WHERE subscription_id = ? AND reason IN (?, ?)
               LIMIT 1`,
-            [subscriptionId, RELEASE_REASON]
+            [subscriptionId, DISABLE_REASON, LEGACY_RELEASE_REASON]
         );
         if (releaseRows.length) {
-            throw httpError("La suscripcion ya fue finalizada y la cuenta quedo fuera de venta; este vencimiento no se puede desmarcar.", 409, "PROFILE_RELEASED");
+            throw httpError("La suscripcion ya fue finalizada y el perfil quedo deshabilitado; este vencimiento no se puede desmarcar.", 409, "PROFILE_DISABLED");
         }
 
         await conn.query(
@@ -36,7 +37,11 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
               WHERE id = ?`,
             [subscriptionId]
         );
-        return { isAttended: false, profileReleased: false, alreadyAttended: false };
+        return { isAttended: false, profileDisabled: false, alreadyAttended: false };
+    }
+
+    if (String(subscription.status).toLowerCase() === "cancelled") {
+        throw httpError("La suscripcion esta cancelada; no se puede deshabilitar desde Vencimientos.", 409, "SUBSCRIPTION_CANCELLED");
     }
 
     const accountId = Number(subscription.platform_account_id || 0) || null;
@@ -44,16 +49,14 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
         const wasAttended = Number(subscription.is_attended) === 1;
         await conn.query(
             `UPDATE subscriptions
-                SET is_attended = 1,
+                SET status = 'expired',
+                    is_attended = 1,
                     expiration_hidden_at = COALESCE(expiration_hidden_at, UTC_TIMESTAMP())
               WHERE id = ?`,
             [subscriptionId]
         );
-        return { isAttended: true, profileReleased: false, alreadyAttended: wasAttended };
-    }
-
-    if (String(subscription.status).toLowerCase() === "cancelled") {
-        throw httpError("La suscripcion esta cancelada; no se puede liberar desde Vencimientos.", 409, "SUBSCRIPTION_CANCELLED");
+        await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
+        return { isAttended: true, profileDisabled: false, alreadyAttended: wasAttended };
     }
 
     const [accounts] = await conn.query(
@@ -78,6 +81,34 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
     );
     if (otherActiveSubscriptions.length) {
         throw httpError("El perfil sigue vinculado a otra suscripcion activa; no se puede cerrar este vencimiento.", 409, "PROFILE_IN_USE");
+    }
+
+    const [previousDisableRows] = await conn.query(
+        `SELECT id
+           FROM account_release_logs
+          WHERE subscription_id = ? AND reason IN (?, ?)
+          LIMIT 1`,
+        [subscriptionId, DISABLE_REASON, LEGACY_RELEASE_REASON]
+    );
+    if (previousDisableRows.length) {
+        await conn.query(
+            `UPDATE subscriptions
+                SET status = 'expired',
+                    is_attended = 1,
+                    expiration_hidden_at = COALESCE(expiration_hidden_at, UTC_TIMESTAMP())
+              WHERE id = ?`,
+            [subscriptionId]
+        );
+        await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
+        if (!["inactive", "disabled", "down"].includes(String(account.status || "").toLowerCase())) {
+            await conn.query("UPDATE platform_accounts SET status = 'expired' WHERE id = ?", [accountId]);
+        }
+        return {
+            isAttended: true,
+            profileDisabled: true,
+            disabledAccountId: accountId,
+            alreadyAttended: Number(subscription.is_attended) === 1,
+        };
     }
 
     const [orders] = await conn.query(
@@ -105,14 +136,13 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
             account.status || null,
             account.assigned_to_user_id || null,
             account.expires_at || null,
-            RELEASE_REASON,
+            DISABLE_REASON,
         ]
     );
 
     await conn.query(
         `UPDATE subscriptions
-            SET platform_account_id = NULL,
-                status = 'expired',
+            SET status = 'expired',
                 is_attended = 1,
                 expiration_hidden_at = COALESCE(expiration_hidden_at, UTC_TIMESTAMP())
           WHERE id = ?`,
@@ -123,18 +153,17 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
         ? account.status
         : "expired";
     await conn.query(
-        `UPDATE platform_accounts
-            SET status = ?, assigned_to_user_id = NULL, assigned_at = NULL
-          WHERE id = ?`,
+        "UPDATE platform_accounts SET status = ? WHERE id = ?",
         [accountStatus, accountId]
     );
+    await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
 
     return {
         isAttended: true,
-        profileReleased: true,
-        releasedAccountId: accountId,
+        profileDisabled: true,
+        disabledAccountId: accountId,
         alreadyAttended: Number(subscription.is_attended) === 1,
     };
 }
 
-module.exports = { attendExpiration, RELEASE_REASON };
+module.exports = { attendExpiration, DISABLE_REASON, LEGACY_RELEASE_REASON };

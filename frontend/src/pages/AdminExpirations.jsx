@@ -170,9 +170,9 @@ export default function AdminExpirations() {
         }
     }
 
-    async function toggleAttended(id, nextAttended, willReleaseProfile = false) {
-        if (nextAttended && willReleaseProfile && !window.confirm(
-            "Esto finalizará ahora la suscripción, quitará su vínculo al perfil y dejará la cuenta vencida, fuera de venta y sin stock disponible. El cliente perderá acceso de inmediato. ¿Continuar?"
+    async function toggleAttended(id, nextAttended, willDisableProfile = false) {
+        if (nextAttended && willDisableProfile && !window.confirm(
+            "Esto finalizará ahora la suscripción, la marcará atendida, retirará el enlace de acceso y deshabilitará el perfil. Se conservarán el ID de venta, la relación con la cuenta y su historial. El cliente perderá acceso de inmediato. ¿Continuar?"
         )) return;
 
         setSavingIds(prev => prev.includes(id) ? prev : [...prev, id]);
@@ -186,12 +186,8 @@ export default function AdminExpirations() {
             setItems(prev => prev.map(item => item.id === id ? {
                 ...item,
                 is_attended: nextAttended,
-                ...(result.profileReleased ? {
-                    platform_account_id: null,
-                    account_email: null,
-                    account_password: null,
-                    profile_number: null,
-                    profile_released: 1,
+                ...(result.profileDisabled ? {
+                    profile_disabled: 1,
                 } : {}),
             } : item));
         } catch (e) {
@@ -222,7 +218,7 @@ export default function AdminExpirations() {
             }
 
             const confirmed = window.confirm(
-                `Se procesarán ${ids.length} vencimientos. Las suscripciones atendidas finalizarán y sus cuentas quedarán vencidas y fuera de venta; esta carga no agrega stock de reemplazo. Si un perfil sigue en uso por otra suscripción activa, solo se omitirá esa fila; las demás continuarán. ¿Continuar?`
+                `Se procesarán ${ids.length} vencimientos. Las suscripciones finalizarán, se marcarán atendidas, se retirará su enlace de acceso y los perfiles quedarán deshabilitados. Se conservarán el ID de venta, la relación con la cuenta y el historial. Si un perfil sigue en uso por otra suscripción activa, esa fila se omitirá. ¿Continuar?`
             );
             if (!confirmed) return;
 
@@ -233,29 +229,25 @@ export default function AdminExpirations() {
             });
 
             const processedIds = new Set((result.processedIds || []).map(Number));
-            const releasedIds = new Set((result.releasedIds || []).map(Number));
+            const disabledIds = new Set((result.disabledIds || []).map(Number));
             setItems(prev => prev.map(item => processedIds.has(Number(item.id)) ? {
                 ...item,
                 is_attended: 1,
-                ...(releasedIds.has(Number(item.id)) ? {
-                    platform_account_id: null,
-                    account_email: null,
-                    account_password: null,
-                    profile_number: null,
-                    profile_released: 1,
+                ...(disabledIds.has(Number(item.id)) ? {
+                    profile_disabled: 1,
                 } : {}),
             } : item));
             const blockedDetails = result.blockedIds?.length
                 ? ` Perfiles aún en uso; filas omitidas: ${result.blockedIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.blockedIds.length > 12 ? ` y ${result.blockedIds.length - 12} más` : ""}.`
                 : "";
-            const expiredDetails = result.releasedIds?.length
-                ? ` Cuentas vencidas y fuera de venta (sin reemplazo cargado en este proceso): ${result.releasedIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.releasedIds.length > 12 ? ` y ${result.releasedIds.length - 12} más` : ""}.`
+            const disabledDetails = result.disabledIds?.length
+                ? ` Perfiles deshabilitados: ${result.disabledIds.slice(0, 12).map(id => `#${id}`).join(", ")}${result.disabledIds.length > 12 ? ` y ${result.disabledIds.length - 12} más` : ""}.`
                 : "";
             setImportSummary(
                 `Carga terminada: ${result.updated || 0} atendidos, ${result.alreadyAttended || 0} ya estaban atendidos` +
-                (result.releasedProfiles ? `, ${result.releasedProfiles} cuentas vencidas y fuera de venta` : "") +
+                (result.disabledProfiles ? `, ${result.disabledProfiles} perfiles deshabilitados` : "") +
                 (result.notFound ? `, ${result.notFound} IDs no encontrados` : "") +
-                (result.blocked ? `, ${result.blocked} omitidos por seguir en uso.` : ".") + expiredDetails + blockedDetails
+                (result.blocked ? `, ${result.blocked} omitidos por seguir en uso.` : ".") + disabledDetails + blockedDetails
             );
         } catch (e) {
             alert(e.message || "Error importando vencimientos");

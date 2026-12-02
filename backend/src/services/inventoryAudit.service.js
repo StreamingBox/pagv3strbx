@@ -102,10 +102,13 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
             profileNumber,
             status,
             hasActiveSubscription: Boolean(Number(row.has_active_subscription)),
+            activeSubscriptionId: Number(row.active_subscription_id) || null,
+            activeSubscriptionCount: Number(row.active_subscription_count ?? (row.has_active_subscription ? 1 : 0)),
+            activeSubscriptionExpiresAt: row.active_subscription_expires_at || null,
             hasLegacyActiveAssignment: Boolean(Number(row.has_legacy_active_assignment)),
             assignedUserId: row.assigned_to_user_id || null,
             buyerEmail: row.buyer_email || "",
-            expiresAt: row.profile_expires_at || null,
+            updatedAt: row.profile_updated_at || null,
             expired: Boolean(Number(row.profile_expired)),
             replaced: Boolean(Number(row.has_replacement_out)),
         });
@@ -180,12 +183,21 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
                             : records.some((record) => record.replaced) ? "replaced"
                                 : records.every((record) => DOWN_STATUSES.has(record.status)) ? "unavailable" : "review";
             const currentRecords = occupied.length ? occupied : free.length ? free : records;
+            const activeSubscriptionIds = [...new Set(occupied.map((record) => record.activeSubscriptionId).filter(Boolean))];
+            const activeSubscriptionCount = occupied.reduce((count, record) => count + record.activeSubscriptionCount, 0);
+            const activeSubscriptionExpiresAt = occupied.map((record) => record.activeSubscriptionExpiresAt).filter(Boolean).sort().at(-1) || null;
+            const lastDisabledAt = state === "unavailable"
+                ? records.filter((record) => DOWN_STATUSES.has(record.status)).map((record) => record.updatedAt).filter(Boolean).sort().at(-1) || null
+                : null;
             return {
                 number,
                 state,
                 accountIds: currentRecords.map((record) => record.accountId),
                 buyerEmails: [...new Set(occupied.map((record) => record.buyerEmail).filter(Boolean))],
-                expiresAt: currentRecords[0]?.expiresAt || null,
+                activeSubscriptionId: activeSubscriptionCount === 1 && activeSubscriptionIds.length === 1 ? activeSubscriptionIds[0] : null,
+                activeSubscriptionCount,
+                expiresAt: state === "occupied" ? activeSubscriptionExpiresAt : null,
+                lastDisabledAt,
             };
         });
         const freeProfiles = profiles.filter((profile) => profile.state === "free").map((profile) => profile.number);
@@ -275,7 +287,7 @@ async function getInventoryAudit(rulesInput) {
                 pa.status,
                 pa.assigned_to_user_id,
                 u.email AS buyer_email,
-                DATE_FORMAT(${bogotaDateSql("pa.expires_at")}, '%Y-%m-%d') AS profile_expires_at,
+                DATE_FORMAT(${bogotaDateSql("pa.updated_at")}, '%Y-%m-%d') AS profile_updated_at,
                 (pa.expires_at IS NOT NULL AND ${bogotaDateSql("pa.expires_at")} < ${BOGOTA_TODAY_SQL}) AS profile_expired,
                 EXISTS(SELECT 1 FROM account_replacement_logs replacement WHERE replacement.old_account_id = pa.id) AS has_replacement_out,
                 EXISTS(
@@ -285,6 +297,25 @@ async function getInventoryAudit(rulesInput) {
                        AND active_sub.status = 'active'
                        AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
                 ) AS has_active_subscription,
+                (SELECT active_sub.id
+                   FROM subscriptions active_sub
+                  WHERE active_sub.platform_account_id = pa.id
+                    AND active_sub.status = 'active'
+                    AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
+                  ORDER BY active_sub.expires_at DESC, active_sub.id DESC
+                  LIMIT 1) AS active_subscription_id,
+                (SELECT COUNT(*)
+                   FROM subscriptions active_sub
+                  WHERE active_sub.platform_account_id = pa.id
+                    AND active_sub.status = 'active'
+                    AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}) AS active_subscription_count,
+                (SELECT DATE_FORMAT(${bogotaDateSql("active_sub.expires_at")}, '%Y-%m-%d')
+                   FROM subscriptions active_sub
+                  WHERE active_sub.platform_account_id = pa.id
+                    AND active_sub.status = 'active'
+                    AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
+                  ORDER BY active_sub.expires_at DESC, active_sub.id DESC
+                  LIMIT 1) AS active_subscription_expires_at,
                 CASE
                     WHEN pa.assigned_to_user_id IS NOT NULL
                      AND pa.expires_at IS NOT NULL

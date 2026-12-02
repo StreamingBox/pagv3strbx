@@ -23,6 +23,7 @@ describe("profile availability exports and filters", () => {
         expect(sheets.Perfiles).toHaveLength(50);
         expect(sheets.Cuentas[0]["Perfiles libres"]).toBe("2");
         expect(sheets.Perfiles[1].Estado).toBe("Libre");
+        expect(sheets.Perfiles[1]["Fecha del perfil"]).toBe("Perfil libre");
         expect(Object.keys(sheets)).toEqual(["Cuentas", "Perfiles"]);
         expect(JSON.stringify(sheets)).not.toContain("account99");
     });

@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { attendExpiration, RELEASE_REASON } = require("../src/services/expirationAttendance.service");
+const { attendExpiration, DISABLE_REASON } = require("../src/services/expirationAttendance.service");
 
-function fakeConnection({ subscription = {}, account = {}, otherActive = [] } = {}) {
+function fakeConnection({ subscription = {}, account = {}, otherActive = [], previousDisableRows = [] } = {}) {
     const calls = [];
     const conn = {
         async query(sql, params) {
@@ -12,7 +12,7 @@ function fakeConnection({ subscription = {}, account = {}, otherActive = [] } = 
             }
             if (sql.includes("FROM subscriptions") && sql.includes("WHERE platform_account_id = ?")) return [otherActive];
             if (sql.includes("FROM platform_accounts")) return [[{ id: 10653, status: "assigned", assigned_to_user_id: 7, expires_at: "2026-12-03 23:59:59", ...account }]];
-            if (sql.includes("FROM account_release_logs")) return [[]];
+            if (sql.includes("FROM account_release_logs")) return [previousDisableRows];
             if (sql.includes("FROM order_items")) return [[{ order_id: 91, order_code: "ORD-TEST" }]];
             return [{ affectedRows: 1, insertId: 1 }];
         },
@@ -20,35 +20,40 @@ function fakeConnection({ subscription = {}, account = {}, otherActive = [] } = 
     return { conn, calls };
 }
 
-test("atender un vencimiento libera y desvincula el perfil sin cancelar ni reembolsar la venta", async () => {
+test("atender un vencimiento deshabilita el perfil y conserva la venta y su relación histórica", async () => {
     const { conn, calls } = fakeConnection();
     const result = await attendExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
 
-    assert.equal(result.profileReleased, true);
-    assert.equal(result.releasedAccountId, 10653);
+    assert.equal(result.profileDisabled, true);
+    assert.equal(result.disabledAccountId, 10653);
     const release = calls.find(({ sql }) => sql.includes("INSERT INTO account_release_logs"));
     assert.ok(release);
-    assert.equal(release.params[9], RELEASE_REASON);
+    assert.equal(release.params[9], DISABLE_REASON);
     assert.match(release.sql, /forced\)\s*VALUES.*0\)$/s);
 
     const subscriptionUpdate = calls.find(({ sql }) => sql.includes("UPDATE subscriptions"));
-    assert.match(subscriptionUpdate.sql, /platform_account_id = NULL/);
     assert.match(subscriptionUpdate.sql, /status = 'expired'/);
+    assert.match(subscriptionUpdate.sql, /is_attended = 1/);
+    assert.doesNotMatch(subscriptionUpdate.sql, /platform_account_id\s*=\s*NULL/);
     assert.doesNotMatch(subscriptionUpdate.sql, /status = 'cancelled'/);
 
     const accountUpdate = calls.find(({ sql }) => sql.includes("UPDATE platform_accounts"));
-    assert.match(accountUpdate.sql, /assigned_to_user_id = NULL/);
-    assert.match(accountUpdate.sql, /assigned_at = NULL/);
+    assert.match(accountUpdate.sql, /SET status = \?/);
+    assert.doesNotMatch(accountUpdate.sql, /assigned_to_user_id\s*=\s*NULL/);
+    assert.doesNotMatch(accountUpdate.sql, /assigned_at\s*=\s*NULL/);
     assert.doesNotMatch(accountUpdate.sql, /expires_at =/);
+    assert.ok(calls.some(({ sql, params }) => sql.includes("DELETE FROM credential_links") && params[0] === 42));
 });
 
-test("un vencimiento sin perfil vinculado solo se marca como atendido", async () => {
+test("un vencimiento sin perfil vinculado cambia a vencido, se atiende y retira el enlace", async () => {
     const { conn, calls } = fakeConnection({ subscription: { platform_account_id: null } });
     const result = await attendExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
 
-    assert.deepEqual(result, { isAttended: true, profileReleased: false, alreadyAttended: false });
+    assert.deepEqual(result, { isAttended: true, profileDisabled: false, alreadyAttended: false });
     assert.equal(calls.filter(({ sql }) => sql.includes("UPDATE platform_accounts")).length, 0);
     assert.equal(calls.filter(({ sql }) => sql.includes("INSERT INTO account_release_logs")).length, 0);
+    assert.equal(calls.find(({ sql }) => sql.includes("UPDATE subscriptions")).sql.includes("status = 'expired'"), true);
+    assert.ok(calls.some(({ sql }) => sql.includes("DELETE FROM credential_links")));
 });
 
 test("no libera un perfil compartido por otra suscripcion activa", async () => {
@@ -61,10 +66,24 @@ test("no libera un perfil compartido por otra suscripcion activa", async () => {
     assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO account_release_logs")), false);
 });
 
-test("preserva el perfil fuera de servicio al liberar la suscripcion", async () => {
+test("preserva el estado fuera de servicio del perfil", async () => {
     const { conn, calls } = fakeConnection({ account: { status: "down" } });
     await attendExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
 
     const accountUpdate = calls.find(({ sql }) => sql.includes("UPDATE platform_accounts"));
     assert.equal(accountUpdate.params[0], "down");
+});
+
+test("repetir un cierre conserva la misma relación y no duplica el historial", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { is_attended: 1, status: "expired" },
+        previousDisableRows: [{ id: 500 }],
+    });
+    const result = await attendExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
+
+    assert.equal(result.profileDisabled, true);
+    assert.equal(result.alreadyAttended, true);
+    assert.equal(calls.filter(({ sql }) => sql.includes("INSERT INTO account_release_logs")).length, 0);
+    assert.ok(calls.some(({ sql }) => sql.includes("UPDATE platform_accounts SET status = 'expired'")));
+    assert.ok(calls.some(({ sql }) => sql.includes("DELETE FROM credential_links")));
 });

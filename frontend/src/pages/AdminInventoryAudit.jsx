@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, RefreshCcw, Search, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Power, RefreshCcw, Search, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { apiGet } from "../api/api.js";
+import { apiFetch, apiGet } from "../api/api.js";
 import AdminSidebar from "../components/admin/AdminSidebar.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import useAppLogout from "../hooks/useAppLogout.js";
@@ -66,6 +66,7 @@ export default function AdminInventoryAudit() {
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [copied, setCopied] = useState("");
+    const [disablingProfile, setDisablingProfile] = useState("");
 
     const loadAudit = useCallback(async (references) => {
         const id = ++requestId.current;
@@ -154,6 +155,28 @@ export default function AdminInventoryAudit() {
         catch { setError("No se pudo copiar el correo."); }
     }
 
+    async function disableProfile(row, profile) {
+        const key = `${row.platformId}:${row.accountEmail}:${profile.number}`;
+        if (!profile.activeSubscriptionId || profile.activeSubscriptionCount !== 1 || disablingProfile) return;
+        if (!window.confirm(`Se deshabilitará el Perfil ${profile.number} de ${row.accountEmail}: finalizará su venta, se marcará atendida y se quitará el enlace de acceso. Se conservarán el ID de venta, el vínculo histórico y los datos. El cliente perderá acceso ahora. ¿Continuar?`)) return;
+
+        setDisablingProfile(key);
+        setError("");
+        try {
+            const result = await apiFetch(`/admin/orders/${profile.activeSubscriptionId}/attend`, {
+                method: "POST",
+                body: JSON.stringify({ is_attended: true }),
+            });
+            if (!result.ok) throw new Error(result.data?.message || "No se pudo deshabilitar el perfil.");
+            await loadAudit(audit?.rules);
+            setNotice(`Perfil ${profile.number} deshabilitado. La venta y su historial se conservaron.`);
+        } catch (disableError) {
+            setError(disableError.message || "No se pudo deshabilitar el perfil.");
+        } finally {
+            setDisablingProfile("");
+        }
+    }
+
     async function exportExcel(all = false) {
         const rows = all ? activeRows : visibleRows;
         if (!rows.length || loading || rulesChanged) return;
@@ -230,8 +253,10 @@ export default function AdminInventoryAudit() {
                         <td className="availability-row-actions"><button className="availability-icon" title="Copiar correo" aria-label={`Copiar correo ${row.accountEmail}`} onClick={() => copyEmail(row.accountEmail)}>{copied === row.accountEmail ? <Check size={16} /> : <Copy size={16} />}</button><button className="availability-icon" title={expanded === key ? "Cerrar detalle de perfiles" : "Ver detalle de perfiles"} aria-label={`Detalle de ${row.accountEmail}`} aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}><ChevronDown size={18} className={expanded === key ? "availability-rotated" : ""} /></button></td>
                     </tr>{expanded === key && <tr className="availability-detail"><td colSpan={5}><div className="availability-detail-heading"><h2>Perfiles de {row.accountEmail}</h2>{row.classification === "exception" && <span>{row.reviewReasons.join(" · ")}</span>}</div><div className="availability-detail-grid">{row.profiles.map((profile) => {
                         const duplicate = duplicates.has(profile.number);
-                        return <article key={profile.number} className={`${profile.state}${duplicate ? " duplicate" : ""}`}><h3>Perfil {profile.number}<span>{duplicate ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state]}</span></h3>{duplicate ? <p>Hay varias asignaciones activas en este perfil. Verifica cuál cliente debe conservarlo antes de volver a ofrecerlo.</p> : profile.state === "free" ? <p>Disponible para vender.</p> : profile.state === "occupied" ? <p>{profile.buyerEmails.join(", ") || "Cliente asignado"}</p> : profile.state === "missing" ? <p>No tiene un registro cargado en inventario.</p> : profile.state === "replaced" ? <p>El cliente fue trasladado a otra cuenta. Pendiente de revisión para volver a usarlo.</p> : <p>Necesita revisión antes de venderse.</p>}{profile.accountIds.length > 0 && <small>Inventario: {profile.accountIds.map((id) => `#${id}`).join(", ")}</small>}{duplicate && profile.buyerEmails.length > 0 && <small>Clientes: {profile.buyerEmails.join(", ")}</small>}{profile.expiresAt && <small>Fecha del perfil: {formatDateOnlyDisplay(profile.expiresAt)}</small>}</article>;
-                    })}</div></td></tr>}</Fragment>;
+                        const disableKey = `${row.platformId}:${row.accountEmail}:${profile.number}`;
+                        const canDisable = !duplicate && profile.state === "occupied" && profile.activeSubscriptionId && profile.activeSubscriptionCount === 1;
+                        return <article key={profile.number} className={`${profile.state}${duplicate ? " duplicate" : ""}`}><h3>Perfil {profile.number}<span>{duplicate ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state]}</span></h3>{duplicate ? <p>Hay varias asignaciones activas en este perfil. Verifica cuál cliente debe conservarlo antes de volver a ofrecerlo.</p> : profile.state === "free" ? <p>Perfil libre.</p> : profile.state === "occupied" ? <p>{profile.buyerEmails.join(", ") || "Cliente asignado"}</p> : profile.state === "missing" ? <p>No tiene un registro cargado en inventario.</p> : profile.state === "replaced" ? <p>El cliente fue trasladado a otra cuenta. Pendiente de revisión para volver a usarlo.</p> : <p>Necesita revisión antes de venderse.</p>}{profile.accountIds.length > 0 && <small>Inventario: {profile.accountIds.map((id) => `#${id}`).join(", ")}</small>}{duplicate && profile.buyerEmails.length > 0 && <small>Clientes: {profile.buyerEmails.join(", ")}</small>}{profile.state === "occupied" && profile.expiresAt && <small>Vence: {formatDateOnlyDisplay(profile.expiresAt)}</small>}{profile.state === "unavailable" && profile.lastDisabledAt && <small>Último cambio de estado: {formatDateOnlyDisplay(profile.lastDisabledAt)}</small>}{canDisable && <button className="availability-profile-disable" disabled={Boolean(disablingProfile)} title="Finaliza la venta, retira el enlace y conserva el ID y el historial" onClick={() => disableProfile(row, profile)}><Power size={14} />{disablingProfile === disableKey ? "Deshabilitando..." : "Deshabilitar perfil"}</button>}</article>;
+                    })}</div><div className="availability-profile-legend" aria-label="Leyenda de estados de perfil"><span className="occupied">Ocupado</span><span className="review">Por revisar</span><span className="free">Libre</span><span className="unavailable">Deshabilitado</span><span className="replaced">Reemplazado</span></div></td></tr>}</Fragment>;
                 })}</tbody></table></div>}
                 <footer className="availability-pagination"><label>Por página <select aria-label="Cuentas por página" value={pageSize} onChange={(event) => changeFilter(setPageSize, Number(event.target.value))}>{[10, 20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}</select></label><span>{visibleRows.length ? `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, visibleRows.length)}` : "0"} de {visibleRows.length}</span><div><button className="availability-icon" title="Página anterior" aria-label="Página anterior" disabled={currentPage === 1 || loading} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={18} /></button><span>{currentPage} / {pageCount}</span><button className="availability-icon" title="Página siguiente" aria-label="Página siguiente" disabled={currentPage >= pageCount || loading} onClick={() => setPage(currentPage + 1)}><ChevronRight size={18} /></button></div></footer>
             </main>

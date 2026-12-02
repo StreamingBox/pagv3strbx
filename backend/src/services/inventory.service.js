@@ -23,10 +23,20 @@ const { normalizeCurrency, sameCurrency } = require("../utils/currency");
 const { clearTotpSecret, isYoutubeTotpProduct, saveTotpSecret, verifyTotpCode } = require("./youtubeTotp.service");
 const { strbxReportedNetflixAccountSql } = require("../utils/strbxReportedAccounts");
 const { getCandidatePlatformsForPlatform } = require("./platformFallbacks.service");
+const { DISABLE_REASON } = require("./expirationAttendance.service");
 
 const EDITABLE_STATUSES = new Set(["available", "assigned", "sold", "inactive", "down", "expired", "disabled", "legacy_review"]);
 const ACTIVE_SUBSCRIPTION_EXPIRES_DATE_SQL =
     `CASE WHEN active_sub.expires_at IS NOT NULL THEN DATE(active_sub.expires_at) ELSE ${bogotaDateSql("pa.expires_at")} END`;
+const INVENTORY_SALE_ID_SQL = `COALESCE(
+    active_sub.id,
+    latest_replacement.subscription_id,
+    (SELECT history_sub.id FROM subscriptions history_sub
+      WHERE history_sub.platform_account_id = pa.id ORDER BY history_sub.id DESC LIMIT 1),
+    (SELECT release_log.subscription_id FROM account_release_logs release_log
+      WHERE release_log.account_id = pa.id AND release_log.subscription_id IS NOT NULL
+      ORDER BY release_log.id DESC LIMIT 1)
+  )`;
 
 const LATEST_REPLACEMENT_JOIN = `
 LEFT JOIN (
@@ -446,7 +456,7 @@ async function getInventory(query = {}) {
       u.name  AS assigned_user_name,
       pa.assigned_at,
       pa.expires_at,
-      COALESCE(active_sub.id, latest_replacement.subscription_id) AS sale_id,
+      ${INVENTORY_SALE_ID_SQL} AS sale_id,
       latest_replacement.id AS replacement_log_id,
       latest_replacement.old_account_id AS replaced_from_account_id,
       latest_replacement.old_account_email AS replaced_from_account_email,
@@ -604,7 +614,7 @@ async function exportInventoryCsv(query = {}) {
       pa.unit_cost,
       pa.status,
       u.email AS assigned_user_email,
-      COALESCE(active_sub.id, latest_replacement.subscription_id) AS sale_id,
+      ${INVENTORY_SALE_ID_SQL} AS sale_id,
       pa.expires_at,
       active_sub.expires_at AS subscription_expires_at,
       DATE_FORMAT(${ACTIVE_SUBSCRIPTION_EXPIRES_DATE_SQL}, '%Y-%m-%d') AS display_expires_date
@@ -842,7 +852,9 @@ async function getInventoryAccountDetail(id) {
         ...releaseRows.map((row) => ({
             type: "release",
             created_at: row.created_at,
-            title: row.forced ? "Cuenta liberada forzada" : "Cuenta liberada",
+            title: row.reason === DISABLE_REASON
+                ? "Perfil deshabilitado"
+                : row.forced ? "Cuenta liberada forzada" : "Cuenta liberada",
             subtitle: row.order_code || (row.order_id ? `Orden #${row.order_id}` : row.subscription_id ? `Venta #${row.subscription_id}` : "Sin venta asociada"),
             meta: `${row.user_email || row.user_name || "Sin comprador"}${row.reason ? ` · ${row.reason}` : ""}`,
             status: row.previous_status || null,

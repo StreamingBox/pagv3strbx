@@ -171,6 +171,38 @@ test("an active delivery without a profile number prevents advertising ambiguous
     assert.ok(row.reviewReasons.includes("asignacion vigente sin perfil identificado"));
 });
 
+test("uses current expiration and suspension dates and hides stale dates from free profiles", () => {
+    const [row] = buildAuditRows([
+        profile(1, {
+            status: "assigned",
+            has_active_subscription: 1,
+            active_subscription_id: 721,
+            active_subscription_count: 1,
+            active_subscription_expires_at: "2026-12-20",
+            profile_updated_at: "2026-11-15",
+        }),
+        profile(2, { status: "expired", profile_expires_at: "2026-03-01", profile_updated_at: "2026-11-30" }),
+        profile(3, { status: "available", profile_expires_at: "2026-04-01", profile_updated_at: "2026-10-01" }),
+    ], rules);
+
+    assert.deepEqual(row.profiles[0], {
+        number: 1,
+        state: "occupied",
+        accountIds: [1],
+        buyerEmails: [],
+        activeSubscriptionId: 721,
+        activeSubscriptionCount: 1,
+        expiresAt: "2026-12-20",
+        lastDisabledAt: null,
+    });
+    assert.equal(row.profiles[1].state, "unavailable");
+    assert.equal(row.profiles[1].expiresAt, null);
+    assert.equal(row.profiles[1].lastDisabledAt, "2026-11-30");
+    assert.equal(row.profiles[2].state, "free");
+    assert.equal(row.profiles[2].expiresAt, null);
+    assert.equal(row.profiles[2].lastDisabledAt, null);
+});
+
 test("Amazon Prime Video uses five profiles by default and allows a registered sixth only on that account", () => {
     const primeProfile = (accountEmail, accountId, number, extra = {}) => ({
         account_id: accountId,

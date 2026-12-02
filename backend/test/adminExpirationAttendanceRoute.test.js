@@ -19,7 +19,7 @@ test("expiration attend routes commit single releases and continue bulk imports 
     const events = [];
     const attendanceCalls = [];
     let existingRows = [];
-    let attendanceHandler = async (_conn, args) => ({ isAttended: true, profileReleased: true, releasedAccountId: 900 });
+    let attendanceHandler = async (_conn, args) => ({ isAttended: true, profileDisabled: true, disabledAccountId: 900 });
     const conn = {
         async beginTransaction() { events.push("begin"); },
         async commit() { events.push("commit"); },
@@ -47,7 +47,8 @@ test("expiration attend routes commit single releases and continue bulk imports 
         installMockModule("../src/services/renewal.service", { renewSubscription: async () => ({}) }),
         installMockModule("../src/services/notificationOutbox.service", { enqueueNotification: async () => ({}) }),
         installMockModule("../src/services/expirationAttendance.service", {
-            RELEASE_REASON: "Liberacion automatica al marcar vencimiento como atendido",
+            DISABLE_REASON: "Deshabilitacion automatica al atender vencimiento",
+            LEGACY_RELEASE_REASON: "Liberacion automatica al marcar vencimiento como atendido",
             attendExpiration: async (transaction, args) => {
                 attendanceCalls.push(args);
                 return attendanceHandler(transaction, args);
@@ -76,8 +77,8 @@ test("expiration attend routes commit single releases and continue bulk imports 
         assert.deepEqual(await single.json(), {
             ok: true,
             isAttended: true,
-            profileReleased: true,
-            releasedAccountId: 900,
+            profileDisabled: true,
+            disabledAccountId: 900,
         });
         assert.deepEqual(events, ["begin", "commit", "release"]);
         assert.deepEqual(attendanceCalls[0], { subscriptionId: 812, adminUserId: 42, isAttended: true });
@@ -92,7 +93,7 @@ test("expiration attend routes commit single releases and continue bulk imports 
                 error.code = "PROFILE_IN_USE";
                 throw error;
             }
-            return { isAttended: true, profileReleased: true, releasedAccountId: 901 };
+            return { isAttended: true, profileDisabled: true, disabledAccountId: 901 };
         };
 
         const bulk = await fetch(`${baseUrl}/attend-bulk`, {
@@ -109,8 +110,8 @@ test("expiration attend routes commit single releases and continue bulk imports 
             updated: 1,
             alreadyAttended: 0,
             processedIds: [91],
-            releasedProfiles: 1,
-            releasedIds: [91],
+            disabledProfiles: 1,
+            disabledIds: [91],
             blocked: 1,
             blockedIds: [92],
             notFound: 0,

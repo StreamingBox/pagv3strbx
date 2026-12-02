@@ -59,7 +59,7 @@ export function availabilitySheets(rows) {
                 : "",
             "IDs de inventario": profile.accountIds.join(", "),
             "Correo de cliente": profile.buyerEmails.join(", "),
-            "Fecha del perfil": profile.expiresAt || "",
+            "Fecha del perfil": profile.state === "free" ? "Perfil libre" : profile.expiresAt || profile.lastDisabledAt || "",
         }))),
     };
 }

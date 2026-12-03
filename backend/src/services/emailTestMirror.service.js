@@ -28,6 +28,15 @@ function makeIdempotencyKey(kind, messageId) {
     return `mail-mirror-${hash}`;
 }
 
+function getFromName(from) {
+    const sender = Array.isArray(from) ? from[0] : from;
+    if (sender && typeof sender === "object") return String(sender.name || "").trim();
+    if (typeof sender !== "string") return "";
+
+    const match = sender.trim().match(/^(?:"([^"]+)"|([^<]+))\s*<[^>]+>$/);
+    return String(match?.[1] || match?.[2] || "").trim();
+}
+
 async function sendTestMailCopy({ kind, message, messageId, env = process.env, fetchImpl = globalThis.fetch }) {
     const config = getMirrorConfig(env);
     if (!config) return { sent: false };
@@ -35,7 +44,14 @@ async function sendTestMailCopy({ kind, message, messageId, env = process.env, f
     const from = MIRROR_SENDERS[kind];
     const subject = typeof message?.subject === "string" ? message.subject : "";
     const text = typeof message?.text === "string" ? message.text : "";
-    if (!from || !subject || !text) throw new Error("mirror_message_incomplete");
+    const html = typeof message?.html === "string" ? message.html : "";
+    if (!from || !subject || (!text && !html)) throw new Error("mirror_message_incomplete");
+
+    const payload = { from, to: config.to, subject };
+    const fromName = getFromName(message?.from);
+    if (fromName) payload.fromName = fromName;
+    if (text) payload.text = text;
+    if (html) payload.html = html;
 
     const idempotencyKey = makeIdempotencyKey(kind, messageId);
     const response = await fetchImpl(API_URL, {
@@ -45,7 +61,7 @@ async function sendTestMailCopy({ kind, message, messageId, env = process.env, f
             "Content-Type": "application/json",
             "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({ from, to: config.to, subject, text }),
+        body: JSON.stringify(payload),
         signal: AbortSignal.timeout(10000),
     });
 

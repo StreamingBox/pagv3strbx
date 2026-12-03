@@ -44,6 +44,55 @@ test("test mirror maps each mail category to its dedicated sender and fixed reci
     }
 });
 
+test("mirror forwards HTML, plain text, and the original sender display name", async () => {
+    let payload;
+    const result = await sendTestMailCopy({
+        kind: "support",
+        message: {
+            from: "Streaming Box Soporte <soporte@strbx.com.co>",
+            subject: "Caso recibido",
+            text: "Contenido en texto",
+            html: "<main><strong>Contenido HTML</strong></main>",
+        },
+        messageId: "support-html-copy",
+        env,
+        fetchImpl: async (_url, options) => {
+            payload = JSON.parse(options.body);
+            return { ok: true, status: 202 };
+        },
+    });
+
+    assert.equal(result.sent, true);
+    assert.deepEqual(payload, {
+        from: "soporte@email.postewe.com",
+        to: "qa@example.test",
+        subject: "Caso recibido",
+        fromName: "Streaming Box Soporte",
+        text: "Contenido en texto",
+        html: "<main><strong>Contenido HTML</strong></main>",
+    });
+});
+
+test("mirror accepts HTML-only messages supported by the email API", async () => {
+    let payload;
+    await sendTestMailCopy({
+        kind: "default",
+        message: { subject: "HTML only", html: "<p>Contenido</p>" },
+        env,
+        fetchImpl: async (_url, options) => {
+            payload = JSON.parse(options.body);
+            return { ok: true, status: 202 };
+        },
+    });
+
+    assert.deepEqual(payload, {
+        from: "restablecimiento@email.postewe.com",
+        to: "qa@example.test",
+        subject: "HTML only",
+        html: "<p>Contenido</p>",
+    });
+});
+
 test("mirror is disabled by default and rejects a multi-recipient destination", async () => {
     let calls = 0;
     const fetchImpl = async () => { calls += 1; return { ok: true, status: 202 }; };
@@ -60,6 +109,13 @@ test("mirror is disabled by default and rejects a multi-recipient destination", 
         env: { ...env, MAIL_MIRROR_TO: "a@example.test,b@example.test" },
         fetchImpl,
     }), /mirror_recipient_invalid/);
+    assert.equal(calls, 0);
+    await assert.rejects(sendTestMailCopy({
+        kind: "default",
+        message: { subject: "Prueba" },
+        env,
+        fetchImpl,
+    }), /mirror_message_incomplete/);
     assert.equal(calls, 0);
 });
 

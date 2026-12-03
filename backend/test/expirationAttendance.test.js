@@ -121,6 +121,27 @@ test("restaura una deshabilitación vigente, conserva la venta y genera un link 
     assert.ok(calls.some(({ sql }) => sql.includes("DATE(expires_at) >=")));
 });
 
+test("restaura la venta si la cuenta ya conserva su estado y asignacion originales", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { status: "expired", is_attended: 1, has_time_remaining: 1, expires_at: "2026-12-05 23:59:59" },
+        account: { status: "assigned", assigned_to_user_id: 7 },
+        previousDisableRows: [{
+            id: 500,
+            account_id: 10653,
+            previous_status: "assigned",
+            previous_assigned_to_user_id: 7,
+            created_at: "2026-12-03 20:01:44",
+        }],
+    });
+
+    const result = await reactivateDisabledExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
+
+    assert.equal(result.profileReactivated, true);
+    assert.equal(calls.filter(({ sql }) => sql.includes("UPDATE platform_accounts")).length, 0);
+    assert.match(calls.find(({ sql }) => sql.includes("UPDATE subscriptions")).sql, /status = 'active'/);
+    assert.ok(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")));
+});
+
 test("no reactiva una venta cuyo tiempo pendiente ya termino", async () => {
     const { conn, calls } = fakeConnection({
         subscription: { status: "expired", is_attended: 1, has_time_remaining: 0 },
@@ -151,6 +172,27 @@ test("no reactiva un perfil que fue reemplazado despues de deshabilitarse", asyn
     await assert.rejects(
         reactivateDisabledExpiration(conn, { subscriptionId: 42, adminUserId: 3 }),
         (error) => error.status === 409 && error.code === "PROFILE_REPLACED",
+    );
+    assert.equal(calls.some(({ sql }) => sql.includes("UPDATE subscriptions")), false);
+    assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")), false);
+});
+
+test("no reactiva si cambio la asignacion original del perfil", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { status: "expired", is_attended: 1, has_time_remaining: 1 },
+        account: { status: "assigned", assigned_to_user_id: 8 },
+        previousDisableRows: [{
+            id: 500,
+            account_id: 10653,
+            previous_status: "assigned",
+            previous_assigned_to_user_id: 7,
+            created_at: "2026-12-03 20:01:44",
+        }],
+    });
+
+    await assert.rejects(
+        reactivateDisabledExpiration(conn, { subscriptionId: 42, adminUserId: 3 }),
+        (error) => error.status === 409 && error.code === "ACCOUNT_CHANGED",
     );
     assert.equal(calls.some(({ sql }) => sql.includes("UPDATE subscriptions")), false);
     assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")), false);

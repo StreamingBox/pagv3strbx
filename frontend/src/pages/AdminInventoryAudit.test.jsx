@@ -79,7 +79,7 @@ describe("AdminInventoryAudit profile actions", () => {
                 ...audit.rows[0],
                 profiles: [...audit.rows[0].profiles, {
                     number: 3,
-                    state: "unavailable",
+                    state: "review",
                     accountIds: [103],
                     buyerEmails: [],
                     activeSubscriptionId: null,

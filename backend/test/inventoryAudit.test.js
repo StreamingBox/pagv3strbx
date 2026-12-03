@@ -217,9 +217,23 @@ test("exposes a single still-valid disabled sale for safe reactivation", () => {
     assert.equal(row.profiles[4].restorableSubscriptionId, 730);
 });
 
+test("exposes reactivation when the account still has its pre-disable status alongside older replaced rows", () => {
+    const [row] = buildAuditRows([
+        profile(1),
+        profile(2),
+        profile(3),
+        profile(4),
+        profile(5, { status: "assigned", restorable_subscription_id: 730 }),
+        profile(5, { account_id: 55, status: "expired", has_replacement_out: 1 }),
+    ], rules);
+
+    assert.equal(row.profiles[4].state, "unavailable");
+    assert.equal(row.profiles[4].restorableSubscriptionId, 730);
+});
+
 test("does not expose reactivation for replaced, free, or currently occupied profiles", () => {
     const [row] = buildAuditRows([
-        profile(1, { status: "expired", restorable_subscription_id: 731, has_replacement_out: 1 }),
+        profile(1, { status: "expired", has_replacement_out: 1 }),
         profile(2, { status: "assigned", has_active_subscription: 1, active_subscription_id: 732, active_subscription_count: 1, restorable_subscription_id: 733 }),
         profile(3, { status: "available", restorable_subscription_id: 734 }),
     ], rules);

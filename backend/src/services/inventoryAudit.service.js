@@ -178,9 +178,15 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
             const records = profileRecords.get(number) || [];
             const occupied = records.filter(isOccupiedRecord);
             const free = records.filter(isFreeRecord);
+            const restorableIds = [...new Set(records
+                .filter((record) => record.restorableSubscriptionId)
+                .map((record) => record.restorableSubscriptionId))];
+            const restorableSubscriptionId = !occupied.length && !free.length && !unidentifiedAssignment
+                && restorableIds.length === 1 ? restorableIds[0] : null;
             const state = occupied.length ? "occupied"
                 : unidentifiedAssignment || free.length > 1 ? "review"
                     : free.length === 1 ? "free"
+                        : restorableSubscriptionId ? "unavailable"
                         : !records.length ? "missing"
                             : records.some((record) => record.replaced) ? "replaced"
                                 : records.every((record) => DOWN_STATUSES.has(record.status)) ? "unavailable" : "review";
@@ -188,12 +194,6 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
             const activeSubscriptionIds = [...new Set(occupied.map((record) => record.activeSubscriptionId).filter(Boolean))];
             const activeSubscriptionCount = occupied.reduce((count, record) => count + record.activeSubscriptionCount, 0);
             const activeSubscriptionExpiresAt = occupied.map((record) => record.activeSubscriptionExpiresAt).filter(Boolean).sort().at(-1) || null;
-            const restorableIds = [...new Set(records
-                .filter((record) => record.restorableSubscriptionId && record.status === "expired" && !record.replaced)
-                .map((record) => record.restorableSubscriptionId))];
-            const restorableSubscriptionId = !occupied.length && !free.length && !unidentifiedAssignment
-                && !records.some((record) => record.replaced) && restorableIds.length === 1
-                ? restorableIds[0] : null;
             const lastDisabledAt = state === "unavailable"
                 ? records.filter((record) => DOWN_STATUSES.has(record.status)).map((record) => record.updatedAt).filter(Boolean).sort().at(-1) || null
                 : null;
@@ -337,6 +337,8 @@ async function getInventoryAudit(rulesInput) {
                     AND disabled_sub.status = 'expired'
                     AND disabled_sub.is_attended = 1
                     AND DATE(disabled_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
+                    AND (pa.status = 'expired' OR pa.status = disabled.previous_status)
+                    AND pa.assigned_to_user_id <=> disabled.previous_assigned_to_user_id
                     AND NOT EXISTS (
                         SELECT 1 FROM account_replacement_logs later_replacement
                          WHERE later_replacement.old_account_id = pa.id

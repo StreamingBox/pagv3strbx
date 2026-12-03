@@ -218,7 +218,8 @@ async function reactivateDisabledExpiration(conn, { subscriptionId, adminUserId,
     );
     const account = accounts[0];
     if (!account) throw httpError("El perfil vinculado ya no existe en el inventario.", 409, "ACCOUNT_NOT_FOUND");
-    if (String(account.status || "").toLowerCase() !== "expired"
+    const currentAccountStatus = String(account.status || "").toLowerCase();
+    if ((currentAccountStatus !== "expired" && currentAccountStatus !== previousStatus)
         || Number(account.assigned_to_user_id || 0) !== Number(release.previous_assigned_to_user_id || 0)) {
         throw httpError("El perfil cambio despues de deshabilitarse; se requiere revision antes de restaurarlo.", 409, "ACCOUNT_CHANGED");
     }
@@ -273,14 +274,16 @@ async function reactivateDisabledExpiration(conn, { subscriptionId, adminUserId,
         throw httpError("La suscripcion cambio durante la restauracion; actualiza e intenta nuevamente.", 409, "SUBSCRIPTION_CHANGED");
     }
 
-    const [accountUpdate] = await conn.query(
-        `UPDATE platform_accounts
-            SET status = ?
-          WHERE id = ? AND status = 'expired'`,
-        [previousStatus, accountId]
-    );
-    if (Number(accountUpdate?.affectedRows || 0) !== 1) {
-        throw httpError("El perfil cambio durante la restauracion; actualiza e intenta nuevamente.", 409, "ACCOUNT_CHANGED");
+    if (currentAccountStatus === "expired") {
+        const [accountUpdate] = await conn.query(
+            `UPDATE platform_accounts
+                SET status = ?
+              WHERE id = ? AND status = 'expired'`,
+            [previousStatus, accountId]
+        );
+        if (Number(accountUpdate?.affectedRows || 0) !== 1) {
+            throw httpError("El perfil cambio durante la restauracion; actualiza e intenta nuevamente.", 409, "ACCOUNT_CHANGED");
+        }
     }
 
     const baseUrl = String(publicBaseUrl || process.env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");

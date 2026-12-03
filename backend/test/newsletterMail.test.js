@@ -78,3 +78,33 @@ test("test sender delivers one branded preview to the configured recipient and c
     assert.equal("cc" in sentMessage, false);
     assert.equal(transportClosed, true);
 });
+
+test("newsletter mirrors the sent subject and text only to the test mailbox", async () => {
+    let smtpMessage;
+    let mirrorPayload;
+    await sendNewsletterTestEmail({
+        env: {
+            ...smtpEnv,
+            MAIL_MIRROR_ENABLED: "true",
+            MAIL_MIRROR_API_KEY: "fake-test-key",
+            MAIL_MIRROR_TO: "mirror@example.test",
+        },
+        createTransport: () => ({
+            async sendMail(message) {
+                smtpMessage = message;
+                return { messageId: "newsletter-message-id" };
+            },
+            close() {},
+        }),
+        fetchImpl: async (url, options) => {
+            assert.equal(url, "https://email.strbx.com.co/api/v1/emails");
+            mirrorPayload = JSON.parse(options.body);
+            return { ok: true, status: 202 };
+        },
+    });
+
+    assert.equal(mirrorPayload.from, "novedades@email.postewe.com");
+    assert.equal(mirrorPayload.to, "mirror@example.test");
+    assert.equal(mirrorPayload.subject, smtpMessage.subject);
+    assert.equal(mirrorPayload.text, smtpMessage.text);
+});

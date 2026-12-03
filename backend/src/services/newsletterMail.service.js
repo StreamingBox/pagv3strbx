@@ -1,4 +1,5 @@
 const nodemailer = require("nodemailer");
+const { wrapMailTransporter } = require("./emailTestMirror.service");
 
 const TEST_SUBJECT = "[PRUEBA] Actualización de tarifas Netflix | Streaming Box";
 const TEST_TEXT = [
@@ -105,10 +106,13 @@ function getTestRecipient(env = process.env) {
     return recipient;
 }
 
-async function sendNewsletterTestEmail({ env = process.env, createTransport = nodemailer.createTransport } = {}) {
+async function sendNewsletterTestEmail({ env = process.env, createTransport = nodemailer.createTransport, fetchImpl = globalThis.fetch } = {}) {
     const config = getNewsletterMailConfig(env);
     const recipient = getTestRecipient(env);
-    const transporter = createTransport(config.transport);
+    const transporter = wrapMailTransporter(createTransport(config.transport), "newsletter", {
+        envProvider: () => env,
+        fetchImpl,
+    });
     try {
         await transporter.sendMail({
             from: config.from,

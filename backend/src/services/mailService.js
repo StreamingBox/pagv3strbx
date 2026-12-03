@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const fs = require("fs/promises");
 const pool = require("../db");
 const { resolveSupportAttachment } = require("../utils/supportAttachmentStorage");
+const { wrapMailTransporter } = require("./emailTestMirror.service");
 const {
     buildDeliveryMessage,
     salesContactPhone,
@@ -139,7 +140,7 @@ async function getTransporter(kind = "default") {
         if (!salesTransporterPromise) {
             const config = getSalesMailConfig();
             if (!config) return null;
-            salesTransporterPromise = Promise.resolve(nodemailer.createTransport(config.transport));
+            salesTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "sales"));
         }
         return salesTransporterPromise;
     }
@@ -148,7 +149,7 @@ async function getTransporter(kind = "default") {
         if (!topupTransporterPromise) {
             const config = getTopupMailConfig();
             if (!config) return null;
-            topupTransporterPromise = Promise.resolve(nodemailer.createTransport(config.transport));
+            topupTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "topup"));
         }
         return topupTransporterPromise;
     }
@@ -157,7 +158,7 @@ async function getTransporter(kind = "default") {
         if (!stockTransporterPromise) {
             const config = getStockMailConfig();
             if (!config) return null;
-            stockTransporterPromise = Promise.resolve(nodemailer.createTransport(config.transport));
+            stockTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "stock"));
         }
         return stockTransporterPromise;
     }
@@ -166,7 +167,7 @@ async function getTransporter(kind = "default") {
         if (!supportTransporterPromise) {
             const config = getSupportMailConfig();
             if (!config) return null;
-            supportTransporterPromise = Promise.resolve(nodemailer.createTransport(config.transport));
+            supportTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "support"));
         }
         return supportTransporterPromise;
     }
@@ -174,7 +175,7 @@ async function getTransporter(kind = "default") {
     if (!transporterPromise) {
         const config = getMailConfig();
         if (!config) return null;
-        transporterPromise = Promise.resolve(nodemailer.createTransport(config.transport));
+        transporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "default"));
     }
     return transporterPromise;
 }

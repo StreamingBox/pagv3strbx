@@ -14,7 +14,12 @@ const {
     buildLaterSubscriptionExclusionSql,
     buildPendingExpirationCountQuery,
 } = require("../services/expirationQuery.service");
-const { attendExpiration, DISABLE_REASON, LEGACY_RELEASE_REASON } = require("../services/expirationAttendance.service");
+const {
+    attendExpiration,
+    reactivateDisabledExpiration,
+    DISABLE_REASON,
+    LEGACY_RELEASE_REASON,
+} = require("../services/expirationAttendance.service");
 const DISABLE_REASONS_SQL = [DISABLE_REASON, LEGACY_RELEASE_REASON].map((reason) => `'${reason.replace(/'/g, "''")}'`).join(", ");
 
 const router = express.Router();
@@ -520,6 +525,31 @@ router.post("/admin/orders/:id/attend", requireAuth, requireRole("admin"), async
         await conn.rollback();
         if (!err.status || err.status >= 500) console.error("Error en POST /admin/orders/:id/attend:", err);
         return res.status(err.status || 500).json({ message: err.message || "Error actualizando estado." });
+    } finally {
+        conn.release();
+    }
+});
+
+router.post("/admin/orders/:id/reactivate", requireAuth, requireRole("admin"), async (req, res) => {
+    const conn = await pool.getConnection();
+    try {
+        const subscriptionId = Number(req.params.id);
+        if (!Number.isInteger(subscriptionId) || subscriptionId <= 0) {
+            return res.status(400).json({ message: "ID de vencimiento inválido." });
+        }
+
+        await conn.beginTransaction();
+        const result = await reactivateDisabledExpiration(conn, {
+            subscriptionId,
+            adminUserId: req.user?.id || null,
+            publicBaseUrl: process.env.PUBLIC_BASE_URL,
+        });
+        await conn.commit();
+        return res.json({ ok: true, ...result });
+    } catch (err) {
+        await conn.rollback();
+        if (!err.status || err.status >= 500) console.error("Error en POST /admin/orders/:id/reactivate:", err);
+        return res.status(err.status || 500).json({ message: err.message || "Error restaurando el perfil." });
     } finally {
         conn.release();
     }

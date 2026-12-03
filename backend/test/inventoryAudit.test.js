@@ -192,6 +192,7 @@ test("uses current expiration and suspension dates and hides stale dates from fr
         buyerEmails: [],
         activeSubscriptionId: 721,
         activeSubscriptionCount: 1,
+        restorableSubscriptionId: null,
         expiresAt: "2026-12-20",
         lastDisabledAt: null,
     });
@@ -201,6 +202,31 @@ test("uses current expiration and suspension dates and hides stale dates from fr
     assert.equal(row.profiles[2].state, "free");
     assert.equal(row.profiles[2].expiresAt, null);
     assert.equal(row.profiles[2].lastDisabledAt, null);
+});
+
+test("exposes a single still-valid disabled sale for safe reactivation", () => {
+    const [row] = buildAuditRows([
+        profile(1),
+        profile(2),
+        profile(3),
+        profile(4),
+        profile(5, { status: "expired", restorable_subscription_id: 730 }),
+    ], rules);
+
+    assert.equal(row.profiles[4].state, "unavailable");
+    assert.equal(row.profiles[4].restorableSubscriptionId, 730);
+});
+
+test("does not expose reactivation for replaced, free, or currently occupied profiles", () => {
+    const [row] = buildAuditRows([
+        profile(1, { status: "expired", restorable_subscription_id: 731, has_replacement_out: 1 }),
+        profile(2, { status: "assigned", has_active_subscription: 1, active_subscription_id: 732, active_subscription_count: 1, restorable_subscription_id: 733 }),
+        profile(3, { status: "available", restorable_subscription_id: 734 }),
+    ], rules);
+
+    assert.equal(row.profiles[0].restorableSubscriptionId, null);
+    assert.equal(row.profiles[1].restorableSubscriptionId, null);
+    assert.equal(row.profiles[2].restorableSubscriptionId, null);
 });
 
 test("Amazon Prime Video uses five profiles by default and allows a registered sixth only on that account", () => {

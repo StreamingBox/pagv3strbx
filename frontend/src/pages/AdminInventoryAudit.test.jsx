@@ -70,4 +70,42 @@ describe("AdminInventoryAudit profile actions", () => {
         ));
         expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Se conservarán el ID de venta"));
     });
+
+    it("reactivates an eligible disabled sale and exposes its replacement link", async () => {
+        const restoreAudit = {
+            ...audit,
+            rules: [{ platformId: 11, platformName: "Netflix", expectedProfiles: 3 }],
+            rows: [{
+                ...audit.rows[0],
+                profiles: [...audit.rows[0].profiles, {
+                    number: 3,
+                    state: "unavailable",
+                    accountIds: [103],
+                    buyerEmails: [],
+                    activeSubscriptionId: null,
+                    activeSubscriptionCount: 0,
+                    restorableSubscriptionId: 723,
+                    expiresAt: null,
+                    lastDisabledAt: "2026-12-02",
+                }],
+            }],
+        };
+        mocks.apiGet.mockImplementation(async (path) => path === "/admin/platforms"
+            ? { ok: true, data: [{ id: 11, name: "Netflix", is_active: 1 }] }
+            : { ok: true, data: restoreAudit });
+        mocks.apiFetch.mockResolvedValue({ ok: true, data: { ok: true, profileReactivated: true, credentialUrl: "https://strbx.example.test/s/new-token" } });
+        vi.spyOn(window, "confirm").mockReturnValue(true);
+
+        render(<AdminInventoryAudit />);
+        await screen.findByText("stream@example.test");
+        fireEvent.click(screen.getByRole("button", { name: "Detalle de stream@example.test" }));
+        fireEvent.click(await screen.findByRole("button", { name: "Reactivar y restaurar link" }));
+
+        await waitFor(() => expect(mocks.apiFetch).toHaveBeenCalledWith(
+            "/admin/orders/723/reactivate",
+            expect.objectContaining({ method: "POST" }),
+        ));
+        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("se generará un enlace nuevo"));
+        expect(await screen.findByRole("link", { name: "Abrir enlace nuevo" })).toHaveAttribute("href", "https://strbx.example.test/s/new-token");
+    });
 });

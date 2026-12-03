@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { attendExpiration, DISABLE_REASON } = require("../src/services/expirationAttendance.service");
+const { attendExpiration, reactivateDisabledExpiration, DISABLE_REASON } = require("../src/services/expirationAttendance.service");
 
-function fakeConnection({ subscription = {}, account = {}, otherActive = [], previousDisableRows = [] } = {}) {
+function fakeConnection({ subscription = {}, account = {}, otherActive = [], previousDisableRows = [], laterReplacements = [], links = [] } = {}) {
     const calls = [];
     const conn = {
         async query(sql, params) {
@@ -13,6 +13,8 @@ function fakeConnection({ subscription = {}, account = {}, otherActive = [], pre
             if (sql.includes("FROM subscriptions") && sql.includes("WHERE platform_account_id = ?")) return [otherActive];
             if (sql.includes("FROM platform_accounts")) return [[{ id: 10653, status: "assigned", assigned_to_user_id: 7, expires_at: "2026-12-03 23:59:59", ...account }]];
             if (sql.includes("FROM account_release_logs")) return [previousDisableRows];
+            if (sql.includes("FROM account_replacement_logs")) return [laterReplacements];
+            if (sql.includes("FROM credential_links")) return [links];
             if (sql.includes("FROM order_items")) return [[{ order_id: 91, order_code: "ORD-TEST" }]];
             return [{ affectedRows: 1, insertId: 1 }];
         },
@@ -86,4 +88,70 @@ test("repetir un cierre conserva la misma relación y no duplica el historial", 
     assert.equal(calls.filter(({ sql }) => sql.includes("INSERT INTO account_release_logs")).length, 0);
     assert.ok(calls.some(({ sql }) => sql.includes("UPDATE platform_accounts SET status = 'expired'")));
     assert.ok(calls.some(({ sql }) => sql.includes("DELETE FROM credential_links")));
+});
+
+test("restaura una deshabilitación vigente, conserva la venta y genera un link nuevo", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { status: "expired", is_attended: 1, has_time_remaining: 1, expires_at: "2026-12-15 23:59:59" },
+        account: { status: "expired" },
+        previousDisableRows: [{
+            id: 500,
+            account_id: 10653,
+            order_id: 91,
+            order_code: "ORD-TEST",
+            previous_status: "assigned",
+            previous_assigned_to_user_id: 7,
+            previous_expires_at: "2026-12-16 04:59:59",
+            created_at: "2026-12-02 12:00:00",
+        }],
+    });
+
+    const result = await reactivateDisabledExpiration(conn, {
+        subscriptionId: 42,
+        adminUserId: 3,
+        publicBaseUrl: "https://streaming.example.test/",
+    });
+
+    assert.equal(result.profileReactivated, true);
+    assert.equal(result.expiresAt, "2026-12-15 23:59:59");
+    assert.match(result.credentialUrl, /^https:\/\/streaming\.example\.test\/s\/[A-Za-z0-9_-]{10}$/);
+    assert.match(calls.find(({ sql }) => sql.includes("UPDATE subscriptions")).sql, /status = 'active', is_attended = 0, expiration_hidden_at = NULL/);
+    assert.equal(calls.find(({ sql }) => sql.includes("UPDATE platform_accounts")).params[0], "assigned");
+    assert.ok(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")));
+    assert.ok(calls.some(({ sql }) => sql.includes("DATE(expires_at) >=")));
+});
+
+test("no reactiva una venta cuyo tiempo pendiente ya termino", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { status: "expired", is_attended: 1, has_time_remaining: 0 },
+    });
+
+    await assert.rejects(
+        reactivateDisabledExpiration(conn, { subscriptionId: 42, adminUserId: 3 }),
+        (error) => error.status === 409 && error.code === "SUBSCRIPTION_EXPIRED",
+    );
+    assert.equal(calls.some(({ sql }) => sql.includes("UPDATE subscriptions")), false);
+    assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")), false);
+});
+
+test("no reactiva un perfil que fue reemplazado despues de deshabilitarse", async () => {
+    const { conn, calls } = fakeConnection({
+        subscription: { status: "expired", is_attended: 1, has_time_remaining: 1 },
+        account: { status: "expired" },
+        previousDisableRows: [{
+            id: 500,
+            account_id: 10653,
+            previous_status: "assigned",
+            previous_assigned_to_user_id: 7,
+            created_at: "2026-12-02 12:00:00",
+        }],
+        laterReplacements: [{ id: 501 }],
+    });
+
+    await assert.rejects(
+        reactivateDisabledExpiration(conn, { subscriptionId: 42, adminUserId: 3 }),
+        (error) => error.status === 409 && error.code === "PROFILE_REPLACED",
+    );
+    assert.equal(calls.some(({ sql }) => sql.includes("UPDATE subscriptions")), false);
+    assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO credential_links")), false);
 });

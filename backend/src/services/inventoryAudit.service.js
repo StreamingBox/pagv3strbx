@@ -1,5 +1,6 @@
 const pool = require("../db");
 const { BOGOTA_TODAY_SQL, bogotaDateSql } = require("../utils/date");
+const { DISABLE_REASON, LEGACY_RELEASE_REASON } = require("./expirationAttendance.service");
 
 const AVAILABLE_STATUSES = new Set(["available"]);
 const LEGACY_ASSIGNED_STATUSES = new Set(["assigned", "sold"]);
@@ -105,6 +106,7 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
             activeSubscriptionId: Number(row.active_subscription_id) || null,
             activeSubscriptionCount: Number(row.active_subscription_count ?? (row.has_active_subscription ? 1 : 0)),
             activeSubscriptionExpiresAt: row.active_subscription_expires_at || null,
+            restorableSubscriptionId: Number(row.restorable_subscription_id) || null,
             hasLegacyActiveAssignment: Boolean(Number(row.has_legacy_active_assignment)),
             assignedUserId: row.assigned_to_user_id || null,
             buyerEmail: row.buyer_email || "",
@@ -186,6 +188,12 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
             const activeSubscriptionIds = [...new Set(occupied.map((record) => record.activeSubscriptionId).filter(Boolean))];
             const activeSubscriptionCount = occupied.reduce((count, record) => count + record.activeSubscriptionCount, 0);
             const activeSubscriptionExpiresAt = occupied.map((record) => record.activeSubscriptionExpiresAt).filter(Boolean).sort().at(-1) || null;
+            const restorableIds = [...new Set(records
+                .filter((record) => record.restorableSubscriptionId && record.status === "expired" && !record.replaced)
+                .map((record) => record.restorableSubscriptionId))];
+            const restorableSubscriptionId = !occupied.length && !free.length && !unidentifiedAssignment
+                && !records.some((record) => record.replaced) && restorableIds.length === 1
+                ? restorableIds[0] : null;
             const lastDisabledAt = state === "unavailable"
                 ? records.filter((record) => DOWN_STATUSES.has(record.status)).map((record) => record.updatedAt).filter(Boolean).sort().at(-1) || null
                 : null;
@@ -196,6 +204,7 @@ function buildAuditRows(rawRows, rules, providerRows = []) {
                 buyerEmails: [...new Set(occupied.map((record) => record.buyerEmail).filter(Boolean))],
                 activeSubscriptionId: activeSubscriptionCount === 1 && activeSubscriptionIds.length === 1 ? activeSubscriptionIds[0] : null,
                 activeSubscriptionCount,
+                restorableSubscriptionId,
                 expiresAt: state === "occupied" ? activeSubscriptionExpiresAt : null,
                 lastDisabledAt,
             };
@@ -316,6 +325,25 @@ async function getInventoryAudit(rulesInput) {
                     AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
                   ORDER BY active_sub.expires_at DESC, active_sub.id DESC
                   LIMIT 1) AS active_subscription_expires_at,
+                (SELECT disabled_sub.id
+                   FROM account_release_logs disabled
+                   JOIN subscriptions disabled_sub ON disabled_sub.id = disabled.subscription_id
+                  WHERE disabled.account_id = pa.id
+                    AND disabled.reason IN (?, ?)
+                    AND disabled.previous_status IN ('assigned', 'sold')
+                    AND pa.status = 'expired'
+                    AND (ma.status IS NULL OR ma.status <> 'inactive')
+                    AND disabled_sub.platform_account_id = pa.id
+                    AND disabled_sub.status = 'expired'
+                    AND disabled_sub.is_attended = 1
+                    AND DATE(disabled_sub.expires_at) >= ${BOGOTA_TODAY_SQL}
+                    AND NOT EXISTS (
+                        SELECT 1 FROM account_replacement_logs later_replacement
+                         WHERE later_replacement.old_account_id = pa.id
+                           AND later_replacement.created_at >= disabled.created_at
+                    )
+                  ORDER BY disabled.id DESC
+                  LIMIT 1) AS restorable_subscription_id,
                 CASE
                     WHEN pa.assigned_to_user_id IS NOT NULL
                      AND pa.expires_at IS NOT NULL
@@ -335,7 +363,7 @@ async function getInventoryAudit(rulesInput) {
             ? " OR LOWER(p.name) LIKE '%netflix%' OR LOWER(TRIM(p.name)) = 'promo'"
             : ""})
           ORDER BY p.name, pa.email, pa.profile_number, pa.id`,
-        ids
+        [DISABLE_REASON, LEGACY_RELEASE_REASON, ...ids]
     );
 
     const [providerRows] = await pool.query(`

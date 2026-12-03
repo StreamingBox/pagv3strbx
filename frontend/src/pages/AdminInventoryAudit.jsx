@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Plus, Power, RefreshCcw, Search, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Plus, Power, RefreshCcw, RotateCcw, Search, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, apiGet } from "../api/api.js";
 import AdminSidebar from "../components/admin/AdminSidebar.jsx";
@@ -67,12 +67,15 @@ export default function AdminInventoryAudit() {
     const [notice, setNotice] = useState("");
     const [copied, setCopied] = useState("");
     const [disablingProfile, setDisablingProfile] = useState("");
+    const [reactivatingProfile, setReactivatingProfile] = useState("");
+    const [restoredCredentialUrl, setRestoredCredentialUrl] = useState("");
 
     const loadAudit = useCallback(async (references) => {
         const id = ++requestId.current;
         setLoading(true);
         setError("");
         setNotice("");
+        setRestoredCredentialUrl("");
         try {
             const query = references ? `?${new URLSearchParams({ rules: JSON.stringify(references) })}` : "";
             const response = await apiGet(`/admin/inventory-audit${query}`, { timeoutMs: 60000 });
@@ -177,6 +180,28 @@ export default function AdminInventoryAudit() {
         }
     }
 
+    async function reactivateProfile(row, profile) {
+        const key = `${row.platformId}:${row.accountEmail}:${profile.number}`;
+        if (!profile.restorableSubscriptionId || disablingProfile || reactivatingProfile) return;
+        if (!window.confirm(`Se reactivará la venta #${profile.restorableSubscriptionId} del Perfil ${profile.number} de ${row.accountEmail}. Se conservará la fecha original, volverá a quedar pendiente en Vencimientos y se generará un enlace nuevo porque el anterior fue eliminado. ¿Continuar?`)) return;
+
+        setReactivatingProfile(key);
+        setError("");
+        setNotice("");
+        setRestoredCredentialUrl("");
+        try {
+            const result = await apiFetch(`/admin/orders/${profile.restorableSubscriptionId}/reactivate`, { method: "POST" });
+            if (!result.ok) throw new Error(result.data?.message || "No se pudo reactivar el perfil.");
+            await loadAudit(audit?.rules);
+            setRestoredCredentialUrl(result.data?.credentialUrl || "");
+            setNotice(`Perfil ${profile.number} reactivado y devuelto a Vencimientos como pendiente. Se creó un enlace nuevo.`);
+        } catch (reactivateError) {
+            setError(reactivateError.message || "No se pudo reactivar el perfil.");
+        } finally {
+            setReactivatingProfile("");
+        }
+    }
+
     async function exportExcel(all = false) {
         const rows = all ? activeRows : visibleRows;
         if (!rows.length || loading || rulesChanged) return;
@@ -213,7 +238,7 @@ export default function AdminInventoryAudit() {
                     </div>
                 </header>
                 {error && <div className="availability-alert error" role="alert">{error}</div>}
-                {notice && <div className="availability-alert" role="status">{notice}</div>}
+                {notice && <div className="availability-alert" role="status">{notice}{restoredCredentialUrl && <a className="availability-restored-link" href={restoredCredentialUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} />Abrir enlace nuevo</a>}</div>}
                 {settingsOpen && <section className="availability-settings" aria-label="Configuración de perfiles">
                     <h2>Perfiles por cuenta</h2>
                     <div className="availability-rules">{rules.map((rule) => <div key={rule.platformId}>
@@ -255,7 +280,23 @@ export default function AdminInventoryAudit() {
                         const duplicate = duplicates.has(profile.number);
                         const disableKey = `${row.platformId}:${row.accountEmail}:${profile.number}`;
                         const canDisable = !duplicate && profile.state === "occupied" && profile.activeSubscriptionId && profile.activeSubscriptionCount === 1;
-                        return <article key={profile.number} className={`${profile.state}${duplicate ? " duplicate" : ""}`}><h3>Perfil {profile.number}<span>{duplicate ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state]}</span></h3>{duplicate ? <p>Hay varias asignaciones activas en este perfil. Verifica cuál cliente debe conservarlo antes de volver a ofrecerlo.</p> : profile.state === "free" ? <p>Perfil libre.</p> : profile.state === "occupied" ? <p>{profile.buyerEmails.join(", ") || "Cliente asignado"}</p> : profile.state === "missing" ? <p>No tiene un registro cargado en inventario.</p> : profile.state === "replaced" ? <p>El cliente fue trasladado a otra cuenta. Pendiente de revisión para volver a usarlo.</p> : <p>Necesita revisión antes de venderse.</p>}{profile.accountIds.length > 0 && <small>Inventario: {profile.accountIds.map((id) => `#${id}`).join(", ")}</small>}{duplicate && profile.buyerEmails.length > 0 && <small>Clientes: {profile.buyerEmails.join(", ")}</small>}{profile.state === "occupied" && profile.expiresAt && <small>Vence: {formatDateOnlyDisplay(profile.expiresAt)}</small>}{profile.state === "unavailable" && profile.lastDisabledAt && <small>Último cambio de estado: {formatDateOnlyDisplay(profile.lastDisabledAt)}</small>}{canDisable && <button className="availability-profile-disable" disabled={Boolean(disablingProfile)} title="Finaliza la venta, retira el enlace y conserva el ID y el historial" onClick={() => disableProfile(row, profile)}><Power size={14} />{disablingProfile === disableKey ? "Deshabilitando..." : "Deshabilitar perfil"}</button>}</article>;
+                        const canReactivate = !duplicate && Boolean(profile.restorableSubscriptionId)
+                            && !["occupied", "free", "replaced"].includes(profile.state);
+                        return <article key={profile.number} className={`${profile.state}${duplicate ? " duplicate" : ""}`}>
+                            <h3>Perfil {profile.number}<span>{duplicate ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state]}</span></h3>
+                            {duplicate ? <p>Hay varias asignaciones activas en este perfil. Verifica cuál cliente debe conservarlo antes de volver a ofrecerlo.</p>
+                                : profile.state === "free" ? <p>Perfil libre.</p>
+                                    : profile.state === "occupied" ? <p>{profile.buyerEmails.join(", ") || "Cliente asignado"}</p>
+                                        : profile.state === "missing" ? <p>No tiene un registro cargado en inventario.</p>
+                                            : profile.state === "replaced" ? <p>El cliente fue trasladado a otra cuenta. Pendiente de revisión para volver a usarlo.</p>
+                                                : <p>{canReactivate ? "La venta aún tiene vigencia y puede restaurarse." : "Necesita revisión antes de venderse."}</p>}
+                            {profile.accountIds.length > 0 && <small>Inventario: {profile.accountIds.map((id) => `#${id}`).join(", ")}</small>}
+                            {duplicate && profile.buyerEmails.length > 0 && <small>Clientes: {profile.buyerEmails.join(", ")}</small>}
+                            {profile.state === "occupied" && profile.expiresAt && <small>Vence: {formatDateOnlyDisplay(profile.expiresAt)}</small>}
+                            {profile.state === "unavailable" && profile.lastDisabledAt && <small>Último cambio de estado: {formatDateOnlyDisplay(profile.lastDisabledAt)}</small>}
+                            {canDisable && <button className="availability-profile-disable" disabled={Boolean(disablingProfile || reactivatingProfile)} title="Finaliza la venta, retira el enlace y conserva el ID y el historial" onClick={() => disableProfile(row, profile)}><Power size={14} />{disablingProfile === disableKey ? "Deshabilitando..." : "Deshabilitar perfil"}</button>}
+                            {canReactivate && <button className="availability-profile-reactivate" disabled={Boolean(disablingProfile || reactivatingProfile)} title="Vuelve a dejar la venta pendiente en Vencimientos y crea un enlace nuevo" onClick={() => reactivateProfile(row, profile)}><RotateCcw size={14} />{reactivatingProfile === disableKey ? "Reactivando..." : "Reactivar y restaurar link"}</button>}
+                        </article>;
                     })}</div><div className="availability-profile-legend" aria-label="Leyenda de estados de perfil"><span className="occupied">Ocupado</span><span className="review">Por revisar</span><span className="free">Libre</span><span className="unavailable">Deshabilitado</span><span className="replaced">Reemplazado</span></div></td></tr>}</Fragment>;
                 })}</tbody></table></div>}
                 <footer className="availability-pagination"><label>Por página <select aria-label="Cuentas por página" value={pageSize} onChange={(event) => changeFilter(setPageSize, Number(event.target.value))}>{[10, 20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}</select></label><span>{visibleRows.length ? `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, visibleRows.length)}` : "0"} de {visibleRows.length}</span><div><button className="availability-icon" title="Página anterior" aria-label="Página anterior" disabled={currentPage === 1 || loading} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={18} /></button><span>{currentPage} / {pageCount}</span><button className="availability-icon" title="Página siguiente" aria-label="Página siguiente" disabled={currentPage >= pageCount || loading} onClick={() => setPage(currentPage + 1)}><ChevronRight size={18} /></button></div></footer>

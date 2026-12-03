@@ -331,7 +331,6 @@ async function getInventoryAudit(rulesInput) {
                   WHERE disabled.account_id = pa.id
                     AND disabled.reason IN (?, ?)
                     AND disabled.previous_status IN ('assigned', 'sold')
-                    AND pa.status = 'expired'
                     AND (ma.status IS NULL OR ma.status <> 'inactive')
                     AND disabled_sub.platform_account_id = pa.id
                     AND disabled_sub.status = 'expired'

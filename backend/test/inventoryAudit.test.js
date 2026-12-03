@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { buildAuditRows, normalizeAuditRules } = require("../src/services/inventoryAudit.service");
+const pool = require("../src/db");
+const { buildAuditRows, getInventoryAudit, normalizeAuditRules } = require("../src/services/inventoryAudit.service");
 
 const rules = [{ platformId: 11, expectedProfiles: 5 }];
 
@@ -9,6 +10,27 @@ test("normalizes profile references and removes repeated platforms", () => {
         { platformId: 11, expectedProfiles: 5 },
         { platform_id: 11, expected_profiles: 7 },
     ]), [{ platformId: 11, expectedProfiles: 7 }]);
+});
+
+test("allows reactivation when a disabled inventory record still has its previous assigned status", async () => {
+    const queries = [];
+    const originalQuery = pool.query;
+    pool.query = async (sql) => {
+        queries.push(sql);
+        if (sql.includes("SELECT id, name, slug, is_active")) return [[{ id: 11, name: "Netflix", slug: "netflix", is_active: 1 }], []];
+        return [[], []];
+    };
+
+    try {
+        await getInventoryAudit([{ platformId: 11, expectedProfiles: 5 }]);
+    } finally {
+        pool.query = originalQuery;
+    }
+
+    const accountQuery = queries.find((sql) => sql.includes("FROM platform_accounts pa"));
+    const restorableQuery = accountQuery.slice(accountQuery.indexOf("(SELECT disabled_sub.id"), accountQuery.indexOf("AS restorable_subscription_id"));
+    assert.match(restorableQuery, /pa\.status = 'expired' OR pa\.status = disabled\.previous_status/);
+    assert.doesNotMatch(restorableQuery, /AND pa\.status = 'expired'/);
 });
 
 test("marks a complete account when every expected profile is available or has a current subscription", () => {

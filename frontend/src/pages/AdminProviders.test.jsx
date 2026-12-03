@@ -83,6 +83,26 @@ describe("saved provider account interface", () => {
         expect(within(section).getByText("account12@example.com")).toBeInTheDocument();
     });
 
+    it("highlights overdue card renewals only for active accounts", async () => {
+        const overdueAccount = { ...accounts[1], id: 13, accountEmail: "card-overdue@example.com", cardRenewalDate: dateWithOffset(-1), providerReportedAt: null };
+        const futureAccount = { ...accounts[2], id: 14, accountEmail: "card-future@example.com", cardRenewalDate: dateWithOffset(1), providerReportedAt: null };
+        const inactiveAccount = { ...accounts[0], id: 15, accountEmail: "card-inactive@example.com", cardRenewalDate: dateWithOffset(-1) };
+        apiFetch.mockImplementation(async (path) => ({
+            ok: true,
+            data: path === "/admin/providers" ? [{ id: 1, name: "Proveedor A", isActive: 1 }]
+                : path === "/admin/provider-platforms" ? [{ id: 18, name: "Netflix Internacional" }]
+                    : [...accounts, overdueAccount, futureAccount, inactiveAccount],
+        }));
+        const section = await loadedPage();
+
+        const overdueRow = within(section).getByText("card-overdue@example.com").closest("tr");
+        const renewalCell = overdueRow.querySelector('[data-card-renewal-status="overdue"]');
+        expect(renewalCell).toHaveStyle({ color: "#fca5a5", backgroundColor: "rgba(239, 68, 68, 0.12)" });
+        expect(within(renewalCell).getByText("Vencida · revisar")).toBeInTheDocument();
+        expect(within(section).getByText("card-future@example.com").closest("tr").querySelector('[data-card-renewal-status="overdue"]')).toBeNull();
+        expect(within(section).getByText("card-inactive@example.com").closest("tr").querySelector('[data-card-renewal-status="overdue"]')).toBeNull();
+    });
+
     it("estimates renewal cash for a selected day and provider", async () => {
         const expiringAccounts = [
             { ...accounts[1], id: 13, expiresAt: dateWithOffset(0), amount: 33000 },

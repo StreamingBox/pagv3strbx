@@ -872,6 +872,8 @@ export default function AdminProviders() {
                             const historyLabel = providerHistoryLabel(account);
                             const reported = isProviderReported(account);
                             const days = active ? getDaysRemaining(account.expiresAt) : null;
+                            const cardRenewalDays = getDaysRemaining(account.cardRenewalDate);
+                            const cardRenewalOverdue = active && cardRenewalDays !== null && cardRenewalDays < 0;
                             const country = findCountry(account.ipAddress);
                             return <tr key={account.id}>
                                 <td style={{ padding: "13px 11px", color: "#67e8f9", fontWeight: 900, fontSize: 12 }}>#{account.id}</td>
@@ -880,7 +882,7 @@ export default function AdminProviders() {
                                 <td style={{ padding: "13px 11px", color: "var(--text)", fontSize: 13 }}>{account.accountEmail}</td>
                                 <td style={{ padding: "13px 11px", color: "var(--muted)", whiteSpace: "nowrap", fontSize: 12 }}>{shortDate(account.purchaseDate)}</td>
                                 <td style={{ padding: "13px 11px", whiteSpace: "nowrap" }}><div style={{ color: !active ? "var(--muted)" : days !== null && days < 0 ? "#fca5a5" : "#86efac", fontWeight: 800, fontSize: 12 }}>{shortDate(account.expiresAt)}</div><div style={{ color: "var(--muted)", fontSize: 11, marginTop: 3 }}>{!active || days === null ? "-" : days < 0 ? `Vencida hace ${Math.abs(days)} día(s)` : `${days} día(s)`}</div></td>
-                                <td style={{ padding: "13px 11px", color: account.cardRenewalDate ? "#fbbf24" : "var(--muted)", fontWeight: account.cardRenewalDate ? 800 : 500, whiteSpace: "nowrap", fontSize: 12 }}>{shortDate(account.cardRenewalDate)}</td>
+                                <td data-card-renewal-status={cardRenewalOverdue ? "overdue" : "current"} style={{ padding: "13px 11px", color: cardRenewalOverdue ? "#fca5a5" : account.cardRenewalDate ? "#fbbf24" : "var(--muted)", backgroundColor: cardRenewalOverdue ? "rgba(239, 68, 68, .12)" : undefined, borderLeft: cardRenewalOverdue ? "2px solid #ef4444" : undefined, fontWeight: account.cardRenewalDate ? 800 : 500, whiteSpace: "nowrap", fontSize: 12 }}><div>{shortDate(account.cardRenewalDate)}</div>{cardRenewalOverdue && <small style={{ display: "block", marginTop: 3, color: "#fca5a5", fontSize: 10, fontWeight: 900 }}>Vencida · revisar</small>}</td>
                                 <td style={{ padding: "13px 11px", color: "var(--muted)", fontSize: 12, whiteSpace: "nowrap" }}>{country ? `${country.flag} ${country.code}` : account.ipAddress || "-"}</td>
                                 <td style={{ padding: "13px 11px", color: "var(--text)", fontSize: 12, whiteSpace: "nowrap" }}>{providerAmount(account.amount)} {account.currency}</td>
                                 <td title={account.providerReportNote || "Sin nota de seguimiento"} style={{ padding: "13px 11px", minWidth: 115, whiteSpace: "nowrap" }}><div style={{ color: reported ? "#fbbf24" : "var(--muted)", fontWeight: 800, fontSize: 12 }}>{reported ? "Reportada" : "Pendiente"}</div>{reported && <div style={{ color: "var(--muted)", fontSize: 10, marginTop: 3 }}>{shortDate(account.providerReportedAt)}</div>}</td>

@@ -2,13 +2,14 @@ const { createHash, randomUUID } = require("node:crypto");
 
 const API_URL = "https://email.strbx.com.co/api/v1/emails";
 const MIRROR_SENDERS = Object.freeze({
-    default: "restablecimiento@email.postewe.com",
-    sales: "ventas@email.postewe.com",
-    topup: "recargas@email.postewe.com",
-    stock: "stock@email.postewe.com",
-    support: "soporte@email.postewe.com",
-    newsletter: "novedades@email.postewe.com",
+    default: "restablecimiento@strbx.com.co",
+    sales: "ventas@strbx.com.co",
+    topup: "recargas@strbx.com.co",
+    stock: "stock@strbx.com.co",
+    support: "soporte@strbx.com.co",
+    newsletter: "novedades@strbx.com.co",
 });
+const MIRROR_REPLY_TO = "soporte@strbx.com.co";
 
 function getMirrorConfig(env) {
     if (String(env.MAIL_MIRROR_ENABLED || "").trim().toLowerCase() !== "true") return null;
@@ -47,7 +48,7 @@ async function sendTestMailCopy({ kind, message, messageId, env = process.env, f
     const html = typeof message?.html === "string" ? message.html : "";
     if (!from || !subject || (!text && !html)) throw new Error("mirror_message_incomplete");
 
-    const payload = { from, to: config.to, subject };
+    const payload = { from, to: config.to, replyTo: MIRROR_REPLY_TO, subject };
     const fromName = getFromName(message?.from);
     if (fromName) payload.fromName = fromName;
     if (text) payload.text = text;
@@ -70,7 +71,20 @@ async function sendTestMailCopy({ kind, message, messageId, env = process.env, f
         error.status = Number(response?.status) || 0;
         throw error;
     }
-    return { sent: true, idempotencyKey };
+    let apiResult = null;
+    try {
+        apiResult = await response.json?.();
+    } catch {
+        // A successful API response without JSON still confirms HTTP acceptance.
+    }
+    const rawState = apiResult?.status ?? apiResult?.state;
+    const providerStatus = typeof rawState === "string" && /^[a-z0-9_-]{1,40}$/i.test(rawState)
+        ? rawState
+        : "unknown";
+    const acceptedByMx = typeof apiResult?.accepted_by_mx === "boolean"
+        ? apiResult.accepted_by_mx
+        : null;
+    return { sent: true, providerStatus, acceptedByMx, idempotencyKey };
 }
 
 function wrapMailTransporter(transporter, kind, { envProvider = () => process.env, fetchImpl = globalThis.fetch, logger = console } = {}) {
@@ -85,7 +99,10 @@ function wrapMailTransporter(transporter, kind, { envProvider = () => process.en
                     fetchImpl,
                 })
                 .then((copy) => {
-                    if (copy.sent) logger.info(`[mail-mirror] sent category=${kind} event=${copy.idempotencyKey}`);
+                    if (copy.sent) {
+                        const acceptedByMx = copy.acceptedByMx === null ? "unknown" : String(copy.acceptedByMx);
+                        logger.info(`[mail-mirror] accepted category=${kind} status=${copy.providerStatus} accepted_by_mx=${acceptedByMx} event=${copy.idempotencyKey}`);
+                    }
                 })
                 .catch((error) => {
                     const status = Number(error?.status) || (error?.name === "TimeoutError" ? "timeout" : "error");

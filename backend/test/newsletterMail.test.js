@@ -99,12 +99,13 @@ test("newsletter mirrors the sent subject and text only to the test mailbox", as
         fetchImpl: async (url, options) => {
             assert.equal(url, "https://email.strbx.com.co/api/v1/emails");
             mirrorPayload = JSON.parse(options.body);
-            return { ok: true, status: 202 };
+            return { ok: true, status: 202, json: async () => ({ status: "accepted", accepted_by_mx: true }) };
         },
     });
 
-    assert.equal(mirrorPayload.from, "novedades@email.postewe.com");
+    assert.equal(mirrorPayload.from, "novedades@strbx.com.co");
     assert.equal(mirrorPayload.to, "mirror@example.test");
+    assert.equal(mirrorPayload.replyTo, "soporte@strbx.com.co");
     assert.equal(mirrorPayload.subject, smtpMessage.subject);
     assert.equal(mirrorPayload.text, smtpMessage.text);
 });

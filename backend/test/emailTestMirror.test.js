@@ -10,12 +10,12 @@ const env = {
 
 test("test mirror maps each mail category to its dedicated sender and fixed recipient", async () => {
     const expected = {
-        default: "restablecimiento@email.postewe.com",
-        sales: "ventas@email.postewe.com",
-        topup: "recargas@email.postewe.com",
-        stock: "stock@email.postewe.com",
-        support: "soporte@email.postewe.com",
-        newsletter: "novedades@email.postewe.com",
+        default: "restablecimiento@strbx.com.co",
+        sales: "ventas@strbx.com.co",
+        topup: "recargas@strbx.com.co",
+        stock: "stock@strbx.com.co",
+        support: "soporte@strbx.com.co",
+        newsletter: "novedades@strbx.com.co",
     };
     assert.deepEqual(MIRROR_SENDERS, expected);
 
@@ -28,16 +28,19 @@ test("test mirror maps each mail category to its dedicated sender and fixed reci
             env,
             fetchImpl: async (url, options) => {
                 request = { url, options };
-                return { ok: true, status: 202 };
+                return { ok: true, status: 202, json: async () => ({ status: "accepted", accepted_by_mx: true }) };
             },
         });
         assert.equal(result.sent, true);
+        assert.equal(result.providerStatus, "accepted");
+        assert.equal(result.acceptedByMx, true);
         assert.equal(request.url, "https://email.strbx.com.co/api/v1/emails");
         assert.equal(request.options.headers.Authorization, "Bearer fake-test-key");
         assert.ok(request.options.headers["Idempotency-Key"].startsWith("mail-mirror-"));
         assert.deepEqual(JSON.parse(request.options.body), {
             from,
             to: "qa@example.test",
+            replyTo: "soporte@strbx.com.co",
             subject: "Prueba",
             text: "Contenido ficticio",
         });
@@ -64,8 +67,9 @@ test("mirror forwards HTML, plain text, and the original sender display name", a
 
     assert.equal(result.sent, true);
     assert.deepEqual(payload, {
-        from: "soporte@email.postewe.com",
+        from: "soporte@strbx.com.co",
         to: "qa@example.test",
+        replyTo: "soporte@strbx.com.co",
         subject: "Caso recibido",
         fromName: "Streaming Box Soporte",
         text: "Contenido en texto",
@@ -86,8 +90,9 @@ test("mirror accepts HTML-only messages supported by the email API", async () =>
     });
 
     assert.deepEqual(payload, {
-        from: "restablecimiento@email.postewe.com",
+        from: "restablecimiento@strbx.com.co",
         to: "qa@example.test",
+        replyTo: "soporte@strbx.com.co",
         subject: "HTML only",
         html: "<p>Contenido</p>",
     });

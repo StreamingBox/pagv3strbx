@@ -33,6 +33,53 @@ test("allows reactivation when a disabled inventory record still has its previou
     assert.doesNotMatch(restorableQuery, /AND pa\.status = 'expired'/);
 });
 
+test("returns excluded accounts separately without client or action data", async () => {
+    const originalQuery = pool.query;
+    pool.query = async (sql) => {
+        if (sql.includes("SELECT id, name, slug, is_active")) return [[{ id: 11, name: "Netflix", slug: "netflix", is_active: 1 }], []];
+        if (sql.includes("FROM platform_accounts pa")) return [[{
+            account_id: 1,
+            platform_id: 11,
+            platform_name: "Netflix",
+            account_email: "account@example.test",
+            profile_number: 1,
+            status: "assigned",
+            assigned_to_user_id: 8,
+            buyer_email: "customer@example.test",
+            has_active_subscription: 1,
+            active_subscription_id: 722,
+            active_subscription_count: 1,
+            active_subscription_expires_at: "2026-12-20",
+            master_status: "inactive",
+        }], []];
+        if (sql.includes("FROM provider_accounts pa")) return [[{
+            id: 90,
+            provider_id: 4,
+            provider_name: "Proveedor de prueba",
+            provider_active: 1,
+            platform_id: 11,
+            platform_name: "Netflix",
+            account_email: "account@example.test",
+            status: "active",
+            provider_expired: 0,
+            master_status: "inactive",
+        }], []];
+        return [[], []];
+    };
+
+    try {
+        const audit = await getInventoryAudit([{ platformId: 11, expectedProfiles: 5 }]);
+        assert.equal(audit.rows.length, 0);
+        assert.equal(audit.excludedRows.length, 1);
+        assert.equal(audit.excludedRows[0].excludedReason, "master_down");
+        assert.equal(audit.excludedRows[0].profiles[0].state, "occupied");
+        assert.deepEqual(audit.excludedRows[0].profiles[0].buyerEmails, []);
+        assert.equal(audit.excludedRows[0].profiles[0].activeSubscriptionId, null);
+    } finally {
+        pool.query = originalQuery;
+    }
+});
+
 test("marks a complete account when every expected profile is available or has a current subscription", () => {
     const rows = buildAuditRows([
         { account_id: 1, platform_id: 11, platform_name: "Netflix", account_email: "one@example.com", profile_number: 1, status: "available" },

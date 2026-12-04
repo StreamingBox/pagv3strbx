@@ -381,6 +381,20 @@ async function getInventoryAudit(rulesInput) {
            AND LOWER(TRIM(ma.account_email)) = LOWER(TRIM(pa.account_email))`);
     const allRows = buildAuditRows(accountRows, rules.map((rule) => ({ ...rule, platformName: platformById.get(rule.platformId)?.name })), providerRows);
     const rows = allRows.filter((row) => row.accountActive);
+    const excludedRows = allRows.filter((row) => !row.accountActive).map((row) => ({
+        ...row,
+        masterNote: "",
+        freeProfiles: [],
+        availability: "review",
+        profiles: row.profiles.map((profile) => ({
+            ...profile,
+            state: profile.state === "free" ? "unavailable" : profile.state,
+            buyerEmails: [],
+            activeSubscriptionId: null,
+            activeSubscriptionCount: 0,
+            restorableSubscriptionId: null,
+        })),
+    }));
     const excluded = {
         providerInactive: allRows.filter((row) => row.excludedReason === "provider_inactive").length,
         providerExpired: allRows.filter((row) => row.excludedReason === "provider_expired").length,
@@ -416,6 +430,7 @@ async function getInventoryAudit(rulesInput) {
         excluded,
         summary,
         rows,
+        excludedRows,
     };
 }
 

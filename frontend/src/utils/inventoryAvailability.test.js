@@ -15,6 +15,7 @@ describe("profile availability exports and filters", () => {
     it("combines provider, platform, search and vacancy filters and always excludes inactive accounts", () => {
         const rows = [row(1), row(2), row(1, { accountActive: false }), row(1, { platformId: 6 })];
         expect(filterAvailabilityRows(rows, { providerFilter: "1", platformFilter: "18", search: "ACCOUNT1", availability: "with_free" })).toHaveLength(1);
+        expect(filterAvailabilityRows(rows, { search: "ACCOUNT1", availability: "excluded" })).toHaveLength(1);
     });
     it("exports every filtered account beyond the page size and no inactive rows or replacement history", () => {
         const rows = Array.from({ length: 25 }, (_, index) => row(index + 1));
@@ -26,6 +27,13 @@ describe("profile availability exports and filters", () => {
         expect(sheets.Perfiles[1]["Fecha del perfil"]).toBe("Perfil libre");
         expect(Object.keys(sheets)).toEqual(["Cuentas", "Perfiles"]);
         expect(JSON.stringify(sheets)).not.toContain("account99");
+    });
+    it("exports excluded accounts only when requested and marks their status", () => {
+        const excluded = row(99, { accountActive: false, excludedReason: "master_down" });
+        const sheets = availabilitySheets([excluded], { includeExcluded: true });
+        expect(sheets.Cuentas[0].Estado).toBe("Excluida");
+        expect(sheets.Cuentas[0]["Motivo de exclusión"]).toBe("master_down");
+        expect(sheets.Perfiles[0]["Correo de cliente"]).toBe("");
     });
     it("keeps totals scoped to the chosen provider", () => {
         const filtered = filterAvailabilityRows([row(1), row(2), row(3, { accountActive: false })], { providerFilter: "2" });

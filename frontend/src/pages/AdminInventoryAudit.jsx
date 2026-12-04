@@ -17,7 +17,14 @@ const FILTERS = [
     { value: "all", label: "Todas las activas" },
     { value: "full", label: "Ocupadas completas" },
     { value: "review", label: "Por revisar" },
+    { value: "excluded", label: "Excluidas" },
 ];
+const EXCLUDED_REASON_LABELS = {
+    provider_inactive: "Proveedor inactivo",
+    provider_expired: "Cuenta de proveedor vencida",
+    master_down: "Cuenta maestra marcada como inactiva o caída",
+    inventory_down: "Inventario inactivo o vencido",
+};
 
 function storedRules(key = STORAGE_KEY) {
     try {
@@ -124,17 +131,20 @@ export default function AdminInventoryAudit() {
     }, [loadAudit]);
 
     const activeRows = useMemo(() => (audit?.rows || []).filter((row) => row.accountActive), [audit]);
-    const providerOptions = useMemo(() => [...new Map(activeRows.map((row) => [String(row.providerId || "none"), row.providerName])).entries()]
-        .sort((a, b) => a[1].localeCompare(b[1], "es")), [activeRows]);
-    const platformOptions = useMemo(() => [...new Map(activeRows.map((row) => [String(row.platformId), row.platformName])).entries()]
-        .sort((a, b) => a[1].localeCompare(b[1], "es")), [activeRows]);
+    const excludedRows = useMemo(() => audit?.excludedRows || [], [audit]);
+    const allRows = useMemo(() => [...activeRows, ...excludedRows], [activeRows, excludedRows]);
+    const providerOptions = useMemo(() => [...new Map(allRows.map((row) => [String(row.providerId || "none"), row.providerName])).entries()]
+        .sort((a, b) => a[1].localeCompare(b[1], "es")), [allRows]);
+    const platformOptions = useMemo(() => [...new Map(allRows.map((row) => [String(row.platformId), row.platformName])).entries()]
+        .sort((a, b) => a[1].localeCompare(b[1], "es")), [allRows]);
     const scopedRows = useMemo(() => filterAvailabilityRows(activeRows, { providerFilter, platformFilter, search }), [activeRows, providerFilter, platformFilter, search]);
+    const scopedExcludedRows = useMemo(() => filterAvailabilityRows(excludedRows, { providerFilter, platformFilter, search, availability: "excluded" }), [excludedRows, providerFilter, platformFilter, search]);
     const totals = useMemo(() => availabilityTotals(scopedRows), [scopedRows]);
-    const visibleRows = useMemo(() => filterAvailabilityRows(scopedRows, { availability }).sort((a, b) => {
+    const visibleRows = useMemo(() => (availability === "excluded" ? scopedExcludedRows : filterAvailabilityRows(scopedRows, { availability })).sort((a, b) => {
         if (sort === "email") return a.accountEmail.localeCompare(b.accountEmail);
         if (sort === "expires") return (a.providerExpiresAt || "9999").localeCompare(b.providerExpiresAt || "9999") || a.accountEmail.localeCompare(b.accountEmail);
         return b.freeProfiles.length - a.freeProfiles.length || a.accountEmail.localeCompare(b.accountEmail);
-    }), [scopedRows, availability, sort]);
+    }), [scopedRows, scopedExcludedRows, availability, sort]);
     const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
     const currentPage = Math.min(page, pageCount);
     const pageRows = visibleRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -210,14 +220,15 @@ export default function AdminInventoryAudit() {
         try {
             const XLSX = await loadXlsx();
             const workbook = XLSX.utils.book_new();
-            for (const [name, data] of Object.entries(availabilitySheets(rows))) {
+            for (const [name, data] of Object.entries(availabilitySheets(rows, { includeExcluded: !all && availability === "excluded" }))) {
                 const sheet = XLSX.utils.json_to_sheet(data);
                 sheet["!cols"] = Object.keys(data[0] || {}).map((key) => ({ wch: key.includes("Correo") ? 42 : key.includes("Proveedor") ? 24 : 22 }));
                 if (sheet["!ref"]) sheet["!autofilter"] = { ref: sheet["!ref"] };
                 XLSX.utils.book_append_sheet(workbook, sheet, name);
             }
-            XLSX.writeFile(workbook, `Disponibilidad_${all ? "activas" : "filtrada"}_${currentBogotaDateOnly()}.xlsx`);
-            setNotice(`Exportadas ${rows.length} cuentas activas.`);
+            const exportType = all ? "activas" : availability === "excluded" ? "excluidas" : "filtrada";
+            XLSX.writeFile(workbook, `Disponibilidad_${exportType}_${currentBogotaDateOnly()}.xlsx`);
+            setNotice(`Exportadas ${rows.length} cuentas ${exportType}.`);
         } catch (exportError) { setError(exportError.message || "No se pudo exportar el Excel."); }
         finally { setExporting(false); }
     }
@@ -264,23 +275,26 @@ export default function AdminInventoryAudit() {
                     <div className="occupied"><span>Perfiles ocupados</span><strong>{totals.occupied}</strong></div>
                     <div className="review"><span>Cuentas por revisar</span><strong>{totals.review}</strong></div>
                 </section>
-                <div className="availability-result-bar"><div className="availability-tabs" role="tablist" aria-label="Estado de disponibilidad">{FILTERS.map((filter) => <button key={filter.value} role="tab" aria-selected={availability === filter.value} className={availability === filter.value ? "selected" : ""} onClick={() => changeFilter(setAvailability, filter.value)}>{filter.label}<span>{filter.value === "all" ? totals.accounts : filter.value === "with_free" ? totals.withFree : filter.value === "full" ? totals.full : totals.review}</span></button>)}</div></div>
+                <div className="availability-result-bar"><div className="availability-tabs" role="tablist" aria-label="Estado de disponibilidad">{FILTERS.map((filter) => <button key={filter.value} data-state={filter.value} role="tab" aria-selected={availability === filter.value} className={availability === filter.value ? "selected" : ""} onClick={() => changeFilter(setAvailability, filter.value)}>{filter.label}<span>{filter.value === "excluded" ? scopedExcludedRows.length : filter.value === "all" ? totals.accounts : filter.value === "with_free" ? totals.withFree : filter.value === "full" ? totals.full : totals.review}</span></button>)}</div></div>
                 <div className="availability-results-meta"><span>{visibleRows.length} cuenta{visibleRows.length !== 1 ? "s" : ""}{providerFilter !== "all" ? ` · ${providerOptions.find(([id]) => id === providerFilter)?.[1] || ""}` : ""}</span>{excluded > 0 && <span>{excluded} excluidas por desactivación, caída o vencimiento</span>}</div>
-                {loading ? <div className="availability-empty" role="status">Cargando disponibilidad...</div> : !pageRows.length ? <div className="availability-empty"><Users size={32} /><h2>{availability === "with_free" ? "No hay perfiles libres con estos filtros" : "No hay cuentas con estos filtros"}</h2><button className="availability-button" onClick={() => { setAvailability("all"); setProviderFilter("all"); setPlatformFilter("all"); setSearch(""); setPage(1); }}>Ver todas las activas</button></div> : <div className="availability-table-wrap"><table className="availability-table"><thead><tr><th>Cuenta / proveedor</th><th>Disponibilidad</th><th>Perfiles</th><th>Vencimiento proveedor</th><th><span className="availability-sr-only">Acciones</span></th></tr></thead><tbody>{pageRows.map((row) => {
+                {availability === "excluded" && <div className="availability-excluded-notice" role="status"><AlertTriangle size={16} aria-hidden="true" />Estas cuentas se muestran para revisión, pero no cuentan como stock activo ni se ofrecen para venta.</div>}
+                {loading ? <div className="availability-empty" role="status">Cargando disponibilidad...</div> : !pageRows.length ? <div className="availability-empty"><Users size={32} /><h2>{availability === "with_free" ? "No hay perfiles libres con estos filtros" : availability === "excluded" ? "No hay cuentas excluidas con estos filtros" : "No hay cuentas con estos filtros"}</h2>{availability !== "excluded" && scopedExcludedRows.length > 0 && <div className="availability-empty-match"><span>{scopedExcludedRows.length} cuenta{scopedExcludedRows.length !== 1 ? "s" : ""} coincide{scopedExcludedRows.length === 1 ? "" : "n"} con la búsqueda, pero está{scopedExcludedRows.length === 1 ? "" : "n"} excluida{scopedExcludedRows.length === 1 ? "" : "s"} del stock activo.</span><button className="availability-button" onClick={() => changeFilter(setAvailability, "excluded")}>Ver excluidas</button></div>}<button className="availability-button" onClick={() => { setAvailability("all"); setProviderFilter("all"); setPlatformFilter("all"); setSearch(""); setPage(1); }}>Ver todas las activas</button></div> : <div className="availability-table-wrap"><table className="availability-table"><thead><tr><th>Cuenta / proveedor</th><th>Disponibilidad</th><th>Perfiles</th><th>Vencimiento proveedor</th><th><span className="availability-sr-only">Acciones</span></th></tr></thead><tbody>{pageRows.map((row) => {
                     const key = `${row.platformId}:${row.accountEmail}`;
                     const duplicates = new Set(row.duplicateProfiles || []);
                     const duplicateSummary = duplicateProfileSummary(row);
-                    return <Fragment key={key}><tr>
+                    const isExcluded = !row.accountActive;
+                    const exclusionReason = EXCLUDED_REASON_LABELS[row.excludedReason] || "Cuenta excluida del stock activo";
+                    return <Fragment key={key}><tr className={isExcluded ? "availability-excluded-row" : ""}>
                         <td data-label="Cuenta"><strong className="availability-email">{row.accountEmail}</strong><span className="availability-platform">{row.platformName}</span><small>{row.providerName}{row.providerAccountId ? ` · #${row.providerAccountId}` : ""}</small></td>
-                        <td data-label="Disponibilidad"><strong className={`availability-count ${row.freeProfiles.length ? "free" : ""}`}>{row.freeProfiles.length} libre{row.freeProfiles.length !== 1 ? "s" : ""}</strong><small>{row.occupiedProfiles.length} ocupado{row.occupiedProfiles.length !== 1 ? "s" : ""}{row.reviewProfiles.length ? ` · ${row.reviewProfiles.length} por revisar` : ""}{duplicates.size ? ` · ${duplicates.size} duplicado${duplicates.size !== 1 ? "s" : ""}` : ""}</small>{duplicateSummary && <span className="availability-duplicate-summary"><AlertTriangle size={13} aria-hidden="true" />{duplicateSummary}</span>}{row.freeProfiles.length > 0 && <span className="availability-free-list">Perfil{row.freeProfiles.length !== 1 ? "es" : ""} {row.freeProfiles.join(", ")}</span>}</td>
+                        <td data-label="Disponibilidad">{isExcluded ? <><strong className="availability-count excluded">Excluida</strong><small>{exclusionReason}</small></> : <><strong className={`availability-count ${row.freeProfiles.length ? "free" : ""}`}>{row.freeProfiles.length} libre{row.freeProfiles.length !== 1 ? "s" : ""}</strong><small>{row.occupiedProfiles.length} ocupado{row.occupiedProfiles.length !== 1 ? "s" : ""}{row.reviewProfiles.length ? ` · ${row.reviewProfiles.length} por revisar` : ""}{duplicates.size ? ` · ${duplicates.size} duplicado${duplicates.size !== 1 ? "s" : ""}` : ""}</small>{duplicateSummary && <span className="availability-duplicate-summary"><AlertTriangle size={13} aria-hidden="true" />{duplicateSummary}</span>}{row.freeProfiles.length > 0 && <span className="availability-free-list">Perfil{row.freeProfiles.length !== 1 ? "es" : ""} {row.freeProfiles.join(", ")}</span>}</>}</td>
                         <td data-label="Perfiles"><div className="availability-profile-list">{row.profiles.map((profile) => <ProfileBadge key={profile.number} profile={profile} duplicate={duplicates.has(profile.number)} />)}</div></td>
                         <td data-label="Vencimiento"><span>{row.providerExpiresAt ? formatDateOnlyDisplay(row.providerExpiresAt, { day: "2-digit", month: "2-digit", year: "numeric" }) : "Sin fecha de proveedor"}</span>{row.cardRenewalDate && <small>Tarjeta: {formatDateOnlyDisplay(row.cardRenewalDate, { day: "2-digit", month: "2-digit", year: "numeric" })}</small>}</td>
                         <td className="availability-row-actions"><button className="availability-icon" title="Copiar correo" aria-label={`Copiar correo ${row.accountEmail}`} onClick={() => copyEmail(row.accountEmail)}>{copied === row.accountEmail ? <Check size={16} /> : <Copy size={16} />}</button><button className="availability-icon" title={expanded === key ? "Cerrar detalle de perfiles" : "Ver detalle de perfiles"} aria-label={`Detalle de ${row.accountEmail}`} aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}><ChevronDown size={18} className={expanded === key ? "availability-rotated" : ""} /></button></td>
-                    </tr>{expanded === key && <tr className="availability-detail"><td colSpan={5}><div className="availability-detail-heading"><h2>Perfiles de {row.accountEmail}</h2>{row.classification === "exception" && <span>{row.reviewReasons.join(" · ")}</span>}</div><div className="availability-detail-grid">{row.profiles.map((profile) => {
+                    </tr>{expanded === key && <tr className="availability-detail"><td colSpan={5}><div className="availability-detail-heading"><h2>Perfiles de {row.accountEmail}</h2>{isExcluded ? <span className="availability-exclusion-label">Excluida: {exclusionReason}</span> : row.classification === "exception" && <span>{row.reviewReasons.join(" · ")}</span>}</div>{isExcluded && <div className="availability-excluded-notice" role="note"><AlertTriangle size={16} aria-hidden="true" />La cuenta debe reactivarse o revisarse en su módulo antes de volver a ofrecer perfiles.</div>}<div className="availability-detail-grid">{row.profiles.map((profile) => {
                         const duplicate = duplicates.has(profile.number);
                         const disableKey = `${row.platformId}:${row.accountEmail}:${profile.number}`;
-                        const canDisable = !duplicate && profile.state === "occupied" && profile.activeSubscriptionId && profile.activeSubscriptionCount === 1;
-                        const canReactivate = !duplicate && Boolean(profile.restorableSubscriptionId)
+                        const canDisable = !isExcluded && !duplicate && profile.state === "occupied" && profile.activeSubscriptionId && profile.activeSubscriptionCount === 1;
+                        const canReactivate = !isExcluded && !duplicate && Boolean(profile.restorableSubscriptionId)
                             && !["occupied", "free", "replaced"].includes(profile.state);
                         return <article key={profile.number} className={`${profile.state}${duplicate ? " duplicate" : ""}`}>
                             <h3>Perfil {profile.number}<span>{duplicate ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state]}</span></h3>

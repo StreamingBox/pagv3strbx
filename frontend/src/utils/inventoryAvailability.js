@@ -5,7 +5,7 @@ export const PROFILE_LABELS = {
 export function filterAvailabilityRows(rows, { providerFilter = "all", platformFilter = "all", search = "", availability = "all" } = {}) {
     const query = search.trim().toLowerCase();
     return rows.filter((row) => {
-        if (!row.accountActive) return false;
+        if (availability === "excluded" ? row.accountActive : !row.accountActive) return false;
         if (providerFilter !== "all" && String(row.providerId || "none") !== providerFilter) return false;
         if (platformFilter !== "all" && String(row.platformId) !== platformFilter) return false;
         if (availability === "with_free" && !row.freeProfiles.length) return false;
@@ -28,10 +28,10 @@ export function availabilityTotals(rows) {
     }, { accounts: 0, withFree: 0, full: 0, review: 0, free: 0, occupied: 0 });
 }
 
-export function availabilitySheets(rows) {
-    const active = rows.filter((row) => row.accountActive);
+export function availabilitySheets(rows, { includeExcluded = false } = {}) {
+    const included = rows.filter((row) => row.accountActive || includeExcluded);
     return {
-        Cuentas: active.map((row) => ({
+        Cuentas: included.map((row) => ({
             Proveedor: row.providerName,
             "ID proveedor cuenta": row.providerAccountId || "",
             Plataforma: row.platformName,
@@ -46,19 +46,20 @@ export function availabilitySheets(rows) {
             "Motivo de revisión": (row.reviewReasons || []).join("; "),
             "Vencimiento proveedor": row.providerExpiresAt || "",
             "Renovación tarjeta": row.cardRenewalDate || "",
-            Estado: "Activa",
+            "Motivo de exclusión": row.accountActive ? "" : row.excludedReason || "",
+            Estado: row.accountActive ? "Activa" : "Excluida",
         })),
-        Perfiles: active.flatMap((row) => row.profiles.map((profile) => ({
+        Perfiles: included.flatMap((row) => row.profiles.map((profile) => ({
             Proveedor: row.providerName,
             Plataforma: row.platformName,
             "Correo de cuenta": row.accountEmail,
             Perfil: profile.number,
             Estado: (row.duplicateProfiles || []).includes(profile.number) ? PROFILE_LABELS.duplicate : PROFILE_LABELS[profile.state],
             "Detalle de revisión": (row.duplicateProfiles || []).includes(profile.number)
-                ? `Varias asignaciones activas · Inventario ${profile.accountIds.map((id) => `#${id}`).join(", ")} · Clientes ${profile.buyerEmails.join(", ")}`
+                ? `Varias asignaciones activas · Inventario ${profile.accountIds.map((id) => `#${id}`).join(", ")}${row.accountActive && profile.buyerEmails?.length ? ` · Clientes ${profile.buyerEmails.join(", ")}` : ""}`
                 : "",
             "IDs de inventario": profile.accountIds.join(", "),
-            "Correo de cliente": profile.buyerEmails.join(", "),
+            "Correo de cliente": row.accountActive ? (profile.buyerEmails || []).join(", ") : "",
             "Fecha del perfil": profile.state === "free" ? "Perfil libre" : profile.expiresAt || profile.lastDisabledAt || "",
         }))),
     };

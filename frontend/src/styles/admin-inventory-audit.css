@@ -43,7 +43,11 @@
 .availability-tabs button { border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font: inherit; font-size: 12px; padding: 12px 0; cursor: pointer; display: flex; gap: 8px; align-items: center; font-weight: 700; }
 .availability-tabs button.selected { color: var(--text); border-color: #39cd9b; }
 .availability-tabs button span { background: var(--input-bg); min-width: 22px; padding: 2px 5px; border-radius: 4px; font-size: 11px; }
+.availability-tabs button[data-state="excluded"].selected { border-color: #e9b54c; }
 .availability-results-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted); padding: 14px 0; flex-wrap: wrap; }
+.availability-excluded-notice { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0; padding: 11px 13px; color: #f6c765; background: rgba(235, 181, 76, .08); border: 1px solid rgba(233, 181, 76, .4); border-radius: 6px; font-size: 12px; line-height: 1.5; }
+.availability-excluded-notice svg { flex: 0 0 16px; margin-top: 1px; }
+.availability-empty-match { display: grid; justify-items: center; gap: 10px; color: #f6c765; font-size: 12px; }
 .availability-table { width: 100%; table-layout: fixed; border-collapse: collapse; color: var(--text); }
 .availability-table th { color: var(--muted); font-size: 11px; text-transform: uppercase; text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--stroke); }
 .availability-table th:nth-child(1) { width: 28%; }
@@ -53,10 +57,12 @@
 .availability-table th:nth-child(5) { width: 8%; }
 .availability-table td { padding: 16px 10px; border-bottom: 1px solid var(--stroke); vertical-align: middle; font-size: 12px; overflow-wrap: anywhere; }
 .availability-table tbody > tr:not(.availability-detail):hover { background: rgba(89, 150, 179, .04); }
+.availability-table tbody > tr.availability-excluded-row > td:first-child { border-left: 2px solid #e9b54c; }
 .availability-email { display: block; font-size: 14px; line-height: 1.5; }
 .availability-platform { display: block; margin-top: 4px; color: #acb7ed; font-size: 11px; }
 .availability-table small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .availability-count { display: block; font-size: 16px; }
+.availability-count.excluded, .availability-exclusion-label { color: #f6c765; }
 .availability-free-list { display: block; margin-top: 6px; font-size: 11px; font-weight: 700; }
 .availability-duplicate-summary { display: flex; align-items: flex-start; gap: 5px; margin-top: 6px; color: #ffca73; font-size: 11px; font-weight: 800; line-height: 1.4; }
 .availability-duplicate-summary svg { flex: 0 0 13px; margin-top: 1px; }

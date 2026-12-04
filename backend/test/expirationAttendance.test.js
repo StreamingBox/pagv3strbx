@@ -10,7 +10,9 @@ function fakeConnection({ subscription = {}, account = {}, otherActive = [], pre
             if (sql.includes("FROM subscriptions") && sql.includes("FOR UPDATE") && sql.includes("WHERE id = ?")) {
                 return [[{ id: 42, user_id: 7, platform_id: 18, platform_account_id: 10653, status: "active", is_attended: 0, ...subscription }]];
             }
-            if (sql.includes("FROM subscriptions") && sql.includes("WHERE platform_account_id = ?")) return [otherActive];
+            if (sql.includes("FROM subscriptions") && sql.includes("WHERE platform_account_id = ?")) {
+                return [otherActive.filter((row) => Number(row.is_attended || 0) === 0)];
+            }
             if (sql.includes("FROM platform_accounts")) return [[{ id: 10653, status: "assigned", assigned_to_user_id: 7, expires_at: "2026-12-03 23:59:59", ...account }]];
             if (sql.includes("FROM account_release_logs")) return [previousDisableRows];
             if (sql.includes("FROM account_replacement_logs")) return [laterReplacements];
@@ -66,6 +68,19 @@ test("no libera un perfil compartido por otra suscripcion activa", async () => {
         (error) => error.status === 409 && error.code === "PROFILE_IN_USE",
     );
     assert.equal(calls.some(({ sql }) => sql.includes("INSERT INTO account_release_logs")), false);
+});
+
+test("una suscripcion activa ya atendida no bloquea el cierre del vencimiento", async () => {
+    const { conn, calls } = fakeConnection({
+        otherActive: [{ id: 99, is_attended: 1, expires_at: "2026-09-28" }],
+    });
+
+    const result = await attendExpiration(conn, { subscriptionId: 42, adminUserId: 3 });
+
+    assert.equal(result.profileDisabled, true);
+    const conflictQuery = calls.find(({ sql }) => sql.includes("WHERE platform_account_id = ?"));
+    assert.match(conflictQuery.sql, /COALESCE\(is_attended, 0\) = 0/);
+    assert.ok(calls.some(({ sql, params }) => sql.includes("DELETE FROM credential_links") && params[0] === 42));
 });
 
 test("preserva el estado fuera de servicio del perfil", async () => {

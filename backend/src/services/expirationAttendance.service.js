@@ -77,6 +77,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
            FROM subscriptions
           WHERE platform_account_id = ?
             AND status = 'active'
+            AND COALESCE(is_attended, 0) = 0
             AND id <> ?
           LIMIT 1
           FOR UPDATE`,

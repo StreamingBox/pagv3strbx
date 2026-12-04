@@ -21,13 +21,13 @@ const FROM_NAMES = Object.freeze({
     newsletter: "Streaming Box Novedades",
 });
 
-function getApiTestConfig(env = process.env) {
-    const testMode = env.MAIL_API_TEST_MODE ?? env.MAIL_MIRROR_ENABLED;
-    if (String(testMode || "").trim().toLowerCase() !== "true") {
-        throw new Error("mail_api_test_mode_required");
+function getApiConfig(env = process.env) {
+    const mode = String(env.MAIL_API_MODE || "").trim().toLowerCase();
+    if (mode !== "production") {
+        throw new Error("mail_api_production_mode_required");
     }
 
-    const apiKey = String(env.MAIL_API_KEY || env.MAIL_MIRROR_API_KEY || "").trim();
+    const apiKey = String(env.MAIL_API_KEY || "").trim();
     if (!apiKey) throw new Error("mail_api_key_missing");
     return { apiKey };
 }
@@ -74,7 +74,7 @@ function makeIdempotencyKey(kind, eventId) {
 }
 
 async function sendEmailViaApi({ kind, message, eventId, env = process.env, fetchImpl = globalThis.fetch }) {
-    const config = getApiTestConfig(env);
+    const config = getApiConfig(env);
     const from = API_SENDERS[kind];
     const to = String(message?.to || "").trim();
     const subject = typeof message?.subject === "string" ? message.subject : "";
@@ -125,15 +125,21 @@ async function sendEmailViaApi({ kind, message, eventId, env = process.env, fetc
         throw new Error("mail_api_invalid_response");
     }
 
+    const apiMode = String(apiResult?.mode || "").trim().toLowerCase();
+    if (apiMode && apiMode !== "production" && apiMode !== "live") {
+        throw new Error("mail_api_mode_unconfirmed");
+    }
     const responseTo = String(apiResult?.to || "").trim().toLowerCase();
-    if (apiResult?.mode !== "test" || !/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(responseTo)) {
-        throw new Error("mail_api_test_mode_unconfirmed");
+    if (responseTo && responseTo !== to.toLowerCase()) {
+        throw new Error("mail_api_recipient_mismatch");
     }
     const providerStatus = String(apiResult?.status || "unknown").toLowerCase();
     if (providerStatus === "failed") throw new Error("mail_api_delivery_failed");
 
     return {
         sent: true,
+        mode: "production",
+        to,
         id: String(apiResult?.id || ""),
         providerStatus,
         acceptedByMx: typeof apiResult?.accepted_by_mx === "boolean" ? apiResult.accepted_by_mx : null,
@@ -141,4 +147,4 @@ async function sendEmailViaApi({ kind, message, eventId, env = process.env, fetc
     };
 }
 
-module.exports = { API_SENDERS, REPLY_TO, getApiTestConfig, sendEmailViaApi };
+module.exports = { API_SENDERS, REPLY_TO, getApiConfig, sendEmailViaApi };

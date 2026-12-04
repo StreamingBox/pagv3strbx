@@ -1,4 +1,4 @@
-const { getApiTestConfig, sendEmailViaApi } = require("./emailApi.service");
+const { getApiConfig, sendEmailViaApi } = require("./emailApi.service");
 
 const TEST_SUBJECT = "[PRUEBA] Actualización de tarifas Netflix | Streaming Box";
 const TEST_TEXT = [
@@ -49,13 +49,13 @@ const TEST_HTML = `
 </div>`;
 
 function getNewsletterMailConfig(env = process.env) {
-    getApiTestConfig(env);
+    getApiConfig(env);
     const name = String(env.APP_NAME || "Streaming Box").replace(/[<>\r\n]/g, " ").trim();
     return { from: `${name} Novedades <novedades@strbx.com.co>` };
 }
 
 function getTestRecipient(env = process.env) {
-    getApiTestConfig(env);
+    getApiConfig(env);
     const recipient = String(env.NEWSLETTER_TEST_TO || env.SUPPORT_INBOX || "soporte@strbx.com.co").trim();
     if (!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(recipient)) {
         throw new Error("newsletter_test_recipient_invalid");

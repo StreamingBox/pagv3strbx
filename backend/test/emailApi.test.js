@@ -3,21 +3,19 @@ const assert = require("node:assert/strict");
 const { API_SENDERS, sendEmailViaApi } = require("../src/services/emailApi.service");
 
 const env = {
-    MAIL_API_TEST_MODE: "true",
-    MAIL_API_KEY: "fake-test-key",
+    MAIL_API_MODE: "production",
+    MAIL_API_KEY: "fake-production-key",
 };
 
 function apiResponse(result = {}) {
     return { ok: true, status: 202, json: async () => ({
         id: "42",
         status: "queued",
-        mode: "test",
-        to: "provider-test@example.test",
         ...result,
     }) };
 }
 
-test("each event category uses its dedicated sender while the provider controls test redirection", async () => {
+test("each event category uses its sender and delivers to the requested customer", async () => {
     assert.deepEqual(API_SENDERS, {
         default: "restablecimiento@strbx.com.co",
         sales: "ventas@strbx.com.co",
@@ -40,9 +38,11 @@ test("each event category uses its dedicated sender while the provider controls 
             },
         });
         assert.equal(result.sent, true);
+        assert.equal(result.mode, "production");
+        assert.equal(result.to, "customer@example.test");
         assert.equal(result.providerStatus, "queued");
         assert.equal(request.url, "https://email.strbx.com.co/api/v1/emails");
-        assert.equal(request.options.headers.Authorization, "Bearer fake-test-key");
+        assert.equal(request.options.headers.Authorization, "Bearer fake-production-key");
         assert.ok(request.options.headers["Idempotency-Key"].startsWith("mail-api-"));
         assert.deepEqual(JSON.parse(request.options.body), {
             from,
@@ -55,7 +55,7 @@ test("each event category uses its dedicated sender while the provider controls 
     }
 });
 
-test("provider test mode may redirect to its own mailbox", async () => {
+test("production preserves the recipient and the designed HTML", async () => {
     let payload;
     const result = await sendEmailViaApi({
         kind: "support",
@@ -78,6 +78,7 @@ test("provider test mode may redirect to its own mailbox", async () => {
     assert.equal(payload.replyTo, "soporte@strbx.com.co");
     assert.equal(payload.html, "<main>HTML</main>");
     assert.equal(result.id, "42");
+    assert.equal(result.to, "customer@example.test");
 });
 
 test("outbox retries keep the idempotency key stable for the same event", async () => {
@@ -159,7 +160,7 @@ test("combined JSON body over the API limit fails before making a request", asyn
     assert.equal(calls, 0);
 });
 
-test("API failures and test-mode mismatches are never reported as sent", async () => {
+test("API failures, test mode, and recipient rewrites are never reported as sent", async () => {
     const message = { to: "customer@example.test", subject: "Prueba", text: "Texto" };
     await assert.rejects(sendEmailViaApi({
         kind: "default", message, env,
@@ -171,19 +172,24 @@ test("API failures and test-mode mismatches are never reported as sent", async (
     }), /mail_api_delivery_failed/);
     await assert.rejects(sendEmailViaApi({
         kind: "default", message, env,
-        fetchImpl: async () => apiResponse({ mode: "live" }),
-    }), /mail_api_test_mode_unconfirmed/);
+        fetchImpl: async () => apiResponse({ mode: "test", to: "test@example.test" }),
+    }), /mail_api_mode_unconfirmed/);
     await assert.rejects(sendEmailViaApi({
         kind: "default", message, env,
-        fetchImpl: async () => apiResponse({ to: "not-an-email" }),
-    }), /mail_api_test_mode_unconfirmed/);
+        fetchImpl: async () => apiResponse({ mode: "production", to: "other@example.test" }),
+    }), /mail_api_recipient_mismatch/);
+    await assert.rejects(sendEmailViaApi({
+        kind: "default", message, env,
+        fetchImpl: async () => apiResponse({ mode: "unknown" }),
+    }), /mail_api_mode_unconfirmed/);
 });
 
-test("missing or invalid test configuration fails closed without network access", async () => {
+test("missing production mode or API key fails closed without network access", async () => {
     let calls = 0;
     const fetchImpl = async () => { calls += 1; return apiResponse(); };
     const message = { to: "customer@example.test", subject: "Prueba", text: "Texto" };
-    await assert.rejects(sendEmailViaApi({ kind: "default", message, env: {}, fetchImpl }), /mail_api_test_mode_required/);
+    await assert.rejects(sendEmailViaApi({ kind: "default", message, env: {}, fetchImpl }), /mail_api_production_mode_required/);
+    await assert.rejects(sendEmailViaApi({ kind: "default", message, env: { ...env, MAIL_API_MODE: "test" }, fetchImpl }), /mail_api_production_mode_required/);
     await assert.rejects(sendEmailViaApi({ kind: "default", message, env: { ...env, MAIL_API_KEY: "" }, fetchImpl }), /mail_api_key_missing/);
     assert.equal(calls, 0);
 });

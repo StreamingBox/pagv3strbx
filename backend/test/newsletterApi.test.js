@@ -7,12 +7,12 @@ const {
 } = require("../src/services/newsletterMail.service");
 
 const apiEnv = {
-    MAIL_API_TEST_MODE: "true",
+    MAIL_API_MODE: "production",
     MAIL_API_KEY: "fake-test-key",
     SUPPORT_INBOX: "support@example.test",
 };
 
-test("Newsletter uses its API sender and a safe internal address before provider redirection", () => {
+test("newsletter manual test uses its configured internal address", () => {
     const config = getNewsletterMailConfig(apiEnv);
     assert.equal(config.from, "Streaming Box Novedades <novedades@strbx.com.co>");
     assert.equal(getTestRecipient(apiEnv), "support@example.test");
@@ -32,7 +32,7 @@ test("newsletter test uses only the API and preserves the designed HTML", async 
             return {
                 ok: true,
                 status: 202,
-                json: async () => ({ id: "7", status: "queued", mode: "test", to: "provider-test@example.test" }),
+                json: async () => ({ id: "7", status: "queued" }),
             };
         },
     });

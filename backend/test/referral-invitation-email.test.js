@@ -1,19 +1,19 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-test("referral invitation email uses the API test mailbox and escapes inviter content", async () => {
-    const envKeys = ["MAIL_API_TEST_MODE", "MAIL_API_KEY", "MAIL_MIRROR_ENABLED", "MAIL_MIRROR_API_KEY"];
+test("referral invitation email uses the requested recipient and escapes inviter content", async () => {
+    const envKeys = ["MAIL_API_MODE", "MAIL_API_KEY"];
     const previous = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
     const originalFetch = globalThis.fetch;
     let request;
     Object.assign(process.env, {
-        MAIL_API_TEST_MODE: "true", MAIL_API_KEY: "synthetic-test-key",
+        MAIL_API_MODE: "production", MAIL_API_KEY: "synthetic-test-key",
     });
     globalThis.fetch = async (url, options) => {
         request = { url, options };
         return {
             ok: true,
             status: 202,
-            json: async () => ({ id: "test-id", status: "queued", mode: "test", to: "provider-test@example.test" }),
+            json: async () => ({ id: "test-id", status: "queued" }),
         };
     };
     try {

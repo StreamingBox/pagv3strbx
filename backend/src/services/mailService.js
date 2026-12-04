@@ -1,7 +1,7 @@
 const fs = require("fs/promises");
 const pool = require("../db");
 const { resolveSupportAttachment } = require("../utils/supportAttachmentStorage");
-const { API_SENDERS, getApiTestConfig, sendEmailViaApi } = require("./emailApi.service");
+const { API_SENDERS, getApiConfig, sendEmailViaApi } = require("./emailApi.service");
 const {
     buildDeliveryMessage,
     salesContactPhone,
@@ -16,7 +16,7 @@ const FROM_NAMES = Object.freeze({
 });
 
 function getMailConfig(kind = "default") {
-    getApiTestConfig();
+    getApiConfig();
     return { from: `${FROM_NAMES[kind] || "Streaming Box"} <${API_SENDERS[kind] || API_SENDERS.default}>` };
 }
 

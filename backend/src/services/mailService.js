@@ -1,183 +1,36 @@
-const nodemailer = require("nodemailer");
-const crypto = require("crypto");
 const fs = require("fs/promises");
 const pool = require("../db");
 const { resolveSupportAttachment } = require("../utils/supportAttachmentStorage");
-const { wrapMailTransporter } = require("./emailTestMirror.service");
+const { API_SENDERS, getApiTestConfig, sendEmailViaApi } = require("./emailApi.service");
 const {
     buildDeliveryMessage,
     salesContactPhone,
 } = require("../utils/deliveryMessage");
 
-let transporterPromise = null;
-let salesTransporterPromise = null;
-let topupTransporterPromise = null;
-let stockTransporterPromise = null;
-let supportTransporterPromise = null;
+const FROM_NAMES = Object.freeze({
+    default: "Streaming Box",
+    sales: "Streaming Box Ventas",
+    topup: "Streaming Box Recargas",
+    stock: "Streaming Box Stock",
+    support: "Streaming Box Soporte",
+});
 
-function redactResetUrlForLog(resetUrl) {
-    const s = String(resetUrl || "");
-    try {
-        const u = new URL(s, "http://local.invalid");
-        const t = u.searchParams.get("token");
-        if (t) {
-            const hash = crypto.createHash("sha256").update(t).digest("hex").slice(0, 8);
-            u.searchParams.set("token", `[redacted:${hash}]`);
-            return u.toString();
-        }
-    } catch {
-        // ignore
-    }
-    return "[reset URL redacted]";
+function getMailConfig(kind = "default") {
+    getApiTestConfig();
+    return { from: `${FROM_NAMES[kind] || "Streaming Box"} <${API_SENDERS[kind] || API_SENDERS.default}>` };
 }
 
-function buildMailConfig(prefix = "") {
-    const smtpHost = String(process.env[`${prefix}SMTP_HOST`] || "").trim();
-    const smtpPort = Number(process.env[`${prefix}SMTP_PORT`] || 587);
-    const smtpUser = String(process.env[`${prefix}SMTP_USER`] || "").trim();
-    const smtpPass = String(process.env[`${prefix}SMTP_PASS`] || "").trim();
-    const smtpSecure = String(process.env[`${prefix}SMTP_SECURE`] || "").trim().toLowerCase() === "true";
-    const rejectUnauthorized = String(
-        process.env[`${prefix}SMTP_TLS_REJECT_UNAUTHORIZED`] ??
-        process.env.SMTP_TLS_REJECT_UNAUTHORIZED ??
-        "true"
-    ).trim().toLowerCase() !== "false";
-    const from = String(
-        process.env[`${prefix}MAIL_FROM`] ||
-        process.env.MAIL_FROM ||
-        `${process.env.APP_NAME || "Streaming Box"} <${smtpUser}>`
-    ).trim();
-
-    if (smtpHost && smtpUser && smtpPass) {
-        return {
-            from,
-            transport: {
-                host: smtpHost,
-                port: smtpPort,
-                secure: smtpSecure,
-                auth: {
-                    user: smtpUser,
-                    pass: smtpPass,
-                },
-                tls: {
-                    rejectUnauthorized,
-                    servername: smtpHost,
-                },
-                connectionTimeout: Number(process.env[`${prefix}SMTP_CONNECTION_TIMEOUT_MS`] || process.env.SMTP_CONNECTION_TIMEOUT_MS || 30000),
-                greetingTimeout: Number(process.env[`${prefix}SMTP_GREETING_TIMEOUT_MS`] || process.env.SMTP_GREETING_TIMEOUT_MS || 30000),
-                socketTimeout: Number(process.env[`${prefix}SMTP_SOCKET_TIMEOUT_MS`] || process.env.SMTP_SOCKET_TIMEOUT_MS || 60000),
-            },
-        };
-    }
-
-    const gmailUser = String(process.env.GMAIL_EMAIL || "").trim();
-    const gmailPass = String(process.env.GMAIL_IMAP_PASS || "").trim();
-    if (gmailUser && gmailPass) {
-        return {
-            from: String(
-                process.env[`${prefix}MAIL_FROM`] ||
-                process.env.MAIL_FROM ||
-                `${process.env.APP_NAME || "Streaming Box"} <${gmailUser}>`
-            ).trim(),
-            transport: {
-                service: "gmail",
-                auth: {
-                    user: gmailUser,
-                    pass: gmailPass,
-                },
-            },
-        };
-    }
-
-    return null;
-}
-
-function getMailConfig() {
-    return buildMailConfig("");
-}
-
-function getSalesMailConfig() {
-    return buildMailConfig("SALES_") || getMailConfig();
-}
-
-function getTopupMailConfig() {
-    const config = buildMailConfig("TOPUP_") || getMailConfig();
-    if (!config) return null;
-    return {
-        ...config,
-        from: String(process.env.TOPUP_MAIL_FROM || config.from || "Streaming Box Recargas <recargas@strbx.com.co>").trim(),
-    };
-}
-
-function getStockMailConfig() {
-    const config = buildMailConfig("STOCK_") || getMailConfig();
-    if (!config) return null;
-    return {
-        ...config,
-        from: String(process.env.STOCK_MAIL_FROM || config.from || "Streaming Box Stock <stock@strbx.com.co>").trim(),
-    };
-}
-
-function getSupportMailConfig() {
-    const config = buildMailConfig("SUPPORT_") || getMailConfig();
-    if (!config) return null;
-    return {
-        ...config,
-        from: String(
-            process.env.SUPPORT_MAIL_FROM ||
-            config.from ||
-            "Streaming Box Soporte <soporte@strbx.com.co>"
-        ).trim(),
-    };
-}
+function getSalesMailConfig() { return getMailConfig("sales"); }
+function getTopupMailConfig() { return getMailConfig("topup"); }
+function getStockMailConfig() { return getMailConfig("stock"); }
+function getSupportMailConfig() { return getMailConfig("support"); }
 
 async function getTransporter(kind = "default") {
-    const isSales = kind === "sales";
-    const isTopup = kind === "topup";
-    const isStock = kind === "stock";
-    const isSupport = kind === "support";
-    if (isSales) {
-        if (!salesTransporterPromise) {
-            const config = getSalesMailConfig();
-            if (!config) return null;
-            salesTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "sales"));
-        }
-        return salesTransporterPromise;
-    }
-
-    if (isTopup) {
-        if (!topupTransporterPromise) {
-            const config = getTopupMailConfig();
-            if (!config) return null;
-            topupTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "topup"));
-        }
-        return topupTransporterPromise;
-    }
-
-    if (isStock) {
-        if (!stockTransporterPromise) {
-            const config = getStockMailConfig();
-            if (!config) return null;
-            stockTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "stock"));
-        }
-        return stockTransporterPromise;
-    }
-
-    if (isSupport) {
-        if (!supportTransporterPromise) {
-            const config = getSupportMailConfig();
-            if (!config) return null;
-            supportTransporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "support"));
-        }
-        return supportTransporterPromise;
-    }
-
-    if (!transporterPromise) {
-        const config = getMailConfig();
-        if (!config) return null;
-        transporterPromise = Promise.resolve(wrapMailTransporter(nodemailer.createTransport(config.transport), "default"));
-    }
-    return transporterPromise;
+    return {
+        sendMail(message) {
+            return sendEmailViaApi({ kind, message, eventId: message?.eventId });
+        },
+    };
 }
 
 function formatDateTime(value) {
@@ -229,17 +82,12 @@ function buildPlainMessageBox(message) {
     `;
 }
 
-async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes }) {
+async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes, eventId }) {
     const safeTo = String(to || "").trim();
     if (!safeTo) throw new Error("Destino de correo invalido.");
 
     const appName = process.env.APP_NAME || "Streaming Box";
     const config = getMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado. Link de reseteo para ${safeTo}: ${redactResetUrlForLog(resetUrl)}`);
-        return { ok: true, delivery: "log" };
-    }
-
     const transporter = await getTransporter();
     const greetingName = String(name || "").trim() || "usuario";
     const subject = `${appName}: restablece tu contrasena`;
@@ -277,6 +125,7 @@ async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes }) {
             subject,
             text,
             html,
+            eventId,
             headers: {
                 "Auto-Submitted": "auto-generated",
                 "X-Auto-Response-Suppress": "All",
@@ -284,19 +133,16 @@ async function sendPasswordResetEmail({ to, name, resetUrl, expiresMinutes }) {
         });
         return { ok: true, delivery: "email" };
     } catch (err) {
-        console.error("[mail] Error enviando correo:", err?.message || err);
-        console.warn(`[mail] Fallback a log. Link de reseteo para ${safeTo}: ${redactResetUrlForLog(resetUrl)}`);
-        return { ok: true, delivery: "log" };
+        console.error("[mail] Error en API de recuperación:", err?.message || "send_failed");
+        return { ok: false, delivery: "error", message: "No se pudo enviar el correo de recuperación." };
     }
 }
 
-async function sendReferralInvitationEmail({ to, inviterName, inviteUrl, campaign, expiresAt }) {
+async function sendReferralInvitationEmail({ to, inviterName, inviteUrl, campaign, expiresAt, eventId }) {
     const safeTo = String(to || "").trim();
     if (!safeTo || !inviteUrl || !campaign) throw new Error("Datos de invitación no válidos.");
     const config = getMailConfig();
-    if (!config) throw new Error("El correo de invitaciones no está configurado.");
     const transporter = await getTransporter();
-    if (!transporter) throw new Error("El correo de invitaciones no está configurado.");
 
     const appName = process.env.APP_NAME || "Streaming Box";
     const safeInviter = String(inviterName || "").replace(/[\r\n]+/g, " ").trim().slice(0, 80) || "Un usuario de Streaming Box";
@@ -348,6 +194,7 @@ async function sendReferralInvitationEmail({ to, inviterName, inviteUrl, campaig
             subject,
             text,
             html,
+            eventId,
             headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
         });
         return { ok: true, delivery: "email" };
@@ -357,18 +204,13 @@ async function sendReferralInvitationEmail({ to, inviterName, inviteUrl, campaig
     }
 }
 
-async function sendOrderDeliveryEmail({ to, name, orderCode, total, currency, results, paymentMethod = "Balance de cuenta" }) {
+async function sendOrderDeliveryEmail({ to, name, orderCode, total, currency, results, paymentMethod = "Balance de cuenta", eventId }) {
     const safeTo = String(to || "").trim();
     if (!safeTo) throw new Error("Destino de correo invalido.");
 
     const appName = process.env.APP_NAME || "Streaming Box";
     const baseUrl = String(process.env.PUBLIC_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
     const config = getSalesMailConfig();
-
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para ventas. Orden ${orderCode} para ${safeTo} no enviada por email.`);
-        return { ok: true, delivery: "log" };
-    }
 
     const transporter = await getTransporter("sales");
     const greetingName = String(name || "").trim() || "cliente";
@@ -445,6 +287,7 @@ async function sendOrderDeliveryEmail({ to, name, orderCode, total, currency, re
             subject,
             text,
             html,
+            eventId,
             headers: {
                 "Auto-Submitted": "auto-generated",
                 "X-Auto-Response-Suppress": "All",
@@ -479,11 +322,6 @@ async function sendTopupLifecycleEmail({ to, subject, greetingName, title, subti
     if (!safeTo) throw new Error("Destino de correo invalido.");
 
     const config = getTopupMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para recargas. Solicitud ${requestCode} para ${safeTo} no enviada por email.`);
-        return { ok: true, delivery: "log" };
-    }
-
     const transporter = await getTransporter("topup");
     const amountText = formatTopupAmount(amount, currency || "USD");
     const bonusText = Number(bonusAmount) > 0 ? formatTopupAmount(bonusAmount, currency || "COP") : "";
@@ -523,6 +361,7 @@ async function sendTopupLifecycleEmail({ to, subject, greetingName, title, subti
             subject,
             text,
             html: buildTopupEmailShell({ title, subtitle, bodyHtml }),
+            eventId: `topup:${requestCode}:${statusLabel}`,
             headers: {
                 "Auto-Submitted": "auto-generated",
                 "X-Auto-Response-Suppress": "All",
@@ -661,16 +500,11 @@ function buildStockAvailableEmail({ greetingName, platformName, durationName, da
     return { subject, text, html };
 }
 
-async function sendStockAvailableEmail({ to, name, platformName, durationName }) {
+async function sendStockAvailableEmail({ to, name, platformName, durationName, eventId }) {
     const safeTo = String(to || "").trim();
     if (!safeTo) throw new Error("Destino de correo invalido.");
 
     const config = getStockMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para stock. Aviso de ${platformName || "producto"} para ${safeTo} no enviado por email.`);
-        return { ok: true, delivery: "log" };
-    }
-
     const transporter = await getTransporter("stock");
     const baseUrl = String(process.env.PUBLIC_BASE_URL || process.env.FRONTEND_URL || "https://strbx.com.co").replace(/\/+$/, "");
     const dashboardUrl = `${baseUrl}/dashboard`;
@@ -690,6 +524,7 @@ async function sendStockAvailableEmail({ to, name, platformName, durationName })
             subject,
             text,
             html,
+            eventId,
             headers: {
                 "Auto-Submitted": "auto-generated",
                 "X-Auto-Response-Suppress": "All",
@@ -829,17 +664,11 @@ function buildSupportInlineImagesHtml(images) {
     `;
 }
 
-async function sendSupportTicketCreatedEmails({ ticket, customerName }) {
+async function sendSupportTicketCreatedEmails({ ticket, customerName, eventId }) {
     const config = getSupportMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para soporte. Caso ${ticket.ticketCode} no enviado.`);
-        return { ok: true, delivery: "log" };
-    }
-
     const transporter = await getTransporter("support");
     const inbox = String(
         process.env.SUPPORT_INBOX ||
-        process.env.SUPPORT_SMTP_USER ||
         "soporte@strbx.com.co"
     ).trim();
     const customer = buildSupportCreatedEmail({ ticket, customerName });
@@ -850,12 +679,14 @@ async function sendSupportTicketCreatedEmails({ ticket, customerName }) {
             from: config.from,
             to: ticket.userEmail,
             replyTo: inbox,
+            eventId: eventId ? `${eventId}:customer` : undefined,
             ...customer,
         }),
         transporter.sendMail({
             from: config.from,
             to: inbox,
             replyTo: ticket.userEmail,
+            eventId: eventId ? `${eventId}:admin` : undefined,
             ...admin,
         }),
     ]);
@@ -867,16 +698,10 @@ async function sendSupportTicketCreatedEmails({ ticket, customerName }) {
     return { ok: true, delivery: "email" };
 }
 
-async function sendSupportTicketCreatedEmail({ ticket, customerName, recipient }) {
+async function sendSupportTicketCreatedEmail({ ticket, customerName, recipient, eventId }) {
     const config = getSupportMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para soporte. Caso ${ticket.ticketCode} no enviado.`);
-        return { ok: true, delivery: "log" };
-    }
-
     const inbox = String(
         process.env.SUPPORT_INBOX ||
-        process.env.SUPPORT_SMTP_USER ||
         "soporte@strbx.com.co"
     ).trim();
     const forAdmin = recipient === "admin";
@@ -885,6 +710,7 @@ async function sendSupportTicketCreatedEmail({ ticket, customerName, recipient }
         from: config.from,
         to: forAdmin ? inbox : ticket.userEmail,
         replyTo: forAdmin ? ticket.userEmail : inbox,
+        eventId,
         ...email,
     };
 
@@ -897,17 +723,11 @@ async function sendSupportTicketCreatedEmail({ ticket, customerName, recipient }
     }
 }
 
-async function sendSupportTicketResolvedEmail({ ticket, customerName, responseEventId = null }) {
+async function sendSupportTicketResolvedEmail({ ticket, customerName, responseEventId = null, eventId }) {
     const config = getSupportMailConfig();
-    if (!config) {
-        console.warn(`[mail] No hay SMTP configurado para soporte. Cierre ${ticket.ticketCode} no enviado.`);
-        return { ok: true, delivery: "log" };
-    }
-
     const transporter = await getTransporter("support");
     const inbox = String(
         process.env.SUPPORT_INBOX ||
-        process.env.SUPPORT_SMTP_USER ||
         "soporte@strbx.com.co"
     ).trim();
     const resolutionLabels = {
@@ -963,6 +783,7 @@ async function sendSupportTicketResolvedEmail({ ticket, customerName, responseEv
             subject,
             text,
             html,
+            eventId,
             attachments: inlineImages.map((image) => ({
                 filename: image.fileName,
                 path: image.filePath,

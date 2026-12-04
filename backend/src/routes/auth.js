@@ -218,6 +218,7 @@ router.post("/forgot-password", async (req, res) => {
             name: user.name,
             resetUrl,
             expiresMinutes: PASSWORD_RESET_TOKEN_MINUTES,
+            eventId: `password-reset:${user.id}:${tokenHash}`,
         });
 
         return res.json(buildForgotPasswordResponse());

@@ -173,10 +173,13 @@ async function dispatchNotification(item) {
         return { ok: true, delivery: "telegram" };
     }
     if (item.event_type === "order_delivery") {
-        return sendOrderDeliveryEmail(await buildOrderDeliveryPayload(payload.orderId));
+        return sendOrderDeliveryEmail({
+            ...await buildOrderDeliveryPayload(payload.orderId),
+            eventId: `notification:${item.id}`,
+        });
     }
     if (item.event_type === "stock_available") {
-        return sendStockAvailableEmail(payload);
+        return sendStockAvailableEmail({ ...payload, eventId: `notification:${item.id}` });
     }
     if (item.event_type === "support_created") {
         if (item.channel === "telegram") {
@@ -191,7 +194,7 @@ async function dispatchNotification(item) {
         if (!ticket || ticket.status === "resolved") {
             return { ok: true, delivery: "support_stale_skipped" };
         }
-        return sendSupportTicketCreatedEmails(payload);
+        return sendSupportTicketCreatedEmails({ ...payload, eventId: `notification:${item.id}` });
     }
     if (["support_created_customer", "support_created_admin"].includes(item.event_type)) {
         const [[ticket]] = await pool.query(
@@ -202,10 +205,10 @@ async function dispatchNotification(item) {
             return { ok: true, delivery: "support_stale_skipped" };
         }
         const recipient = item.event_type === "support_created_admin" ? "admin" : "customer";
-        return sendSupportTicketCreatedEmail({ ...payload, recipient });
+        return sendSupportTicketCreatedEmail({ ...payload, recipient, eventId: `notification:${item.id}` });
     }
     if (item.event_type === "support_resolved") {
-        return sendSupportTicketResolvedEmail(payload);
+        return sendSupportTicketResolvedEmail({ ...payload, eventId: `notification:${item.id}` });
     }
     if (item.event_type === "support_no_stock") {
         const { notifySupportTicketAutoNoStock } = require("./telegramBot");

@@ -62,10 +62,11 @@ router.post("/referrals/invite", requireAuth, inviteIpLimiter, inviteSendLimiter
         await sendReferralInvitationEmail({
             to: invite.email, inviterName: invite.inviterName, inviteUrl,
             campaign: invite.campaign, expiresAt: invite.expiresAt,
+            eventId: `referral-invite:${invite.id}`,
         });
     } catch {
         await withTransaction(db => referrals.revokeEmailInvite(db, invite.id, invite.tokenHash));
-        throw referrals.domainError("No se pudo enviar el correo. Verifica el SMTP e inténtalo de nuevo.", 503);
+        throw referrals.domainError("No se pudo enviar el correo por la API. Inténtalo de nuevo.", 503);
     }
     try {
         await referrals.markEmailInviteSent(pool, invite.id, invite.tokenHash);

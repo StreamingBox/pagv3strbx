@@ -8,6 +8,6 @@ sendNewsletterTestEmail()
         console.info("Correo de prueba de Newsletter enviado al destinatario configurado.");
     })
     .catch(() => {
-        console.error("No se pudo enviar la prueba. Revisa la configuración SMTP de Newsletter sin compartir sus valores.");
+        console.error("No se pudo enviar la prueba. Revisa la API de correo y el modo de pruebas sin compartir sus secretos.");
         process.exitCode = 1;
     });

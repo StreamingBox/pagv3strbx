@@ -41,6 +41,7 @@ function fixtures(overrides = {}) {
         new_account_id: 20,
         previous_expires_at: "2026-11-15 04:59:59",
         new_expires_at: "2026-12-16 04:59:59",
+        created_at: "2026-11-01 12:00:00",
         amount_charged: 5500,
         currency: "COP",
         deduct_wallet: 0,
@@ -68,6 +69,7 @@ function fixtures(overrides = {}) {
             if (statement.startsWith("SELECT * FROM subscription_renewal_logs")) return [[{ ...log }], []];
             if (statement.startsWith("SELECT id, user_id, platform_account_id, expires_at")) return [[{ ...subscription }], []];
             if (statement.startsWith("SELECT id FROM subscription_renewal_logs")) return [overrides.laterRenewals || [], []];
+            if (statement.startsWith("SELECT id, previous_account_id, new_account_id, previous_expires_at")) return [overrides.successors || [], []];
             if (statement.startsWith("SELECT id, status, assigned_to_user_id, assigned_at, expires_at FROM platform_accounts")) return [accounts, []];
             if (statement.startsWith("SELECT oi.id AS order_item_id")) return [[{
                 order_item_id: 11,
@@ -159,7 +161,7 @@ test("requires a complete snapshot and refuses a renewal with a later active ren
         const { conn, calls } = fixtures({ log: { state_before_json: null, state_after_json: null } });
         await assert.rejects(
             reverseSubscriptionRenewal({ conn, renewalLogId: 7, actorUserId: 5 }),
-            (error) => error.status === 409 && /anterior al registro/i.test(error.message),
+            (error) => error.status === 409 && /anterior|evidencia suficiente/i.test(error.message),
         );
         assert.equal(calls.some(({ statement }) => statement.startsWith("INSERT INTO wallet_transactions")), false);
     });
@@ -172,4 +174,111 @@ test("requires a complete snapshot and refuses a renewal with a later active ren
         );
         assert.equal(calls.some(({ statement }) => statement.startsWith("INSERT INTO wallet_transactions")), false);
     });
+});
+
+test("reverses a legacy same-account renewal from a verified, already-reversed successor snapshot", async () => {
+    const base = fixtures();
+    const { conn, calls } = fixtures({
+        log: {
+            previous_account_id: 20,
+            new_account_id: 20,
+            previous_expires_at: "2026-11-16 04:59:59",
+            new_expires_at: "2026-12-16 04:59:59",
+            previous_subscription_expires_at: null,
+            state_before_json: null,
+            state_after_json: null,
+        },
+        subscription: {
+            platform_account_id: 20,
+            expires_at: "2026-12-15",
+            status: "active",
+            is_attended: 0,
+            expiration_hidden_at: null,
+        },
+        accounts: [fixtures().after.accounts[1]],
+        successors: [{
+            id: 8,
+            previous_account_id: 20,
+            new_account_id: 20,
+            previous_expires_at: "2026-12-16 04:59:59",
+            reversed_at: "2026-12-05 17:02:18",
+            state_before_json: {
+                subscription: { ...base.after.subscription, expires_at: "2026-12-15", platform_account_id: 20 },
+                accounts: [{ ...base.after.accounts[1] }],
+            },
+        }],
+    });
+
+    const result = await reverseSubscriptionRenewal({ conn, renewalLogId: 7, actorUserId: 5 });
+
+    assert.equal(result.snapshotSource, "verified_reversed_successor");
+    assert.equal(result.previousExpiry, "2026-11-15");
+    assert.ok(calls.some(({ statement, params }) => statement.startsWith("UPDATE subscriptions")
+        && params[0] === "2026-11-15" && params[1] === "active" && params[2] === 0));
+    assert.ok(calls.some(({ statement, params }) => statement.startsWith("UPDATE subscription_renewal_logs")
+        && statement.includes("state_before_json = ?")
+        && params[0].includes("verified_reversed_successor")));
+});
+
+test("does not reconstruct a legacy renewal when the current account differs from the successor snapshot", async () => {
+    const { conn, calls } = fixtures({
+        log: { state_before_json: null, state_after_json: null, previous_account_id: 20, new_account_id: 20 },
+        accounts: [{ ...fixtures().after.accounts[1], assigned_to_user_id: 77 }],
+        successors: [{
+            id: 8,
+            previous_account_id: 20,
+            new_account_id: 20,
+            previous_expires_at: "2026-12-16 04:59:59",
+            reversed_at: "2026-12-05 17:02:18",
+            state_before_json: {
+                subscription: { ...fixtures().after.subscription, platform_account_id: 20 },
+                accounts: [{ ...fixtures().after.accounts[1] }],
+            },
+        }],
+    });
+
+    await assert.rejects(
+        reverseSubscriptionRenewal({ conn, renewalLogId: 7, actorUserId: 5 }),
+        (error) => error.status === 409 && /evidencia suficiente/i.test(error.message),
+    );
+    assert.equal(calls.some(({ statement }) => statement.startsWith("INSERT INTO wallet_transactions")), false);
+});
+
+test("does not reconstruct a legacy renewal when its saved previous dates disagree", async () => {
+    const { conn, calls } = fixtures({
+        log: {
+            previous_account_id: 20,
+            new_account_id: 20,
+            previous_expires_at: "2026-11-16 04:59:59",
+            new_expires_at: "2026-12-16 04:59:59",
+            previous_subscription_expires_at: "2026-11-14",
+            state_before_json: null,
+            state_after_json: null,
+        },
+        subscription: {
+            platform_account_id: 20,
+            expires_at: "2026-12-15",
+            status: "active",
+            is_attended: 0,
+            expiration_hidden_at: null,
+        },
+        accounts: [fixtures().after.accounts[1]],
+        successors: [{
+            id: 8,
+            previous_account_id: 20,
+            new_account_id: 20,
+            previous_expires_at: "2026-12-16 04:59:59",
+            reversed_at: "2026-12-05 17:02:18",
+            state_before_json: {
+                subscription: { ...fixtures().after.subscription, expires_at: "2026-12-15", platform_account_id: 20 },
+                accounts: [{ ...fixtures().after.accounts[1] }],
+            },
+        }],
+    });
+
+    await assert.rejects(
+        reverseSubscriptionRenewal({ conn, renewalLogId: 7, actorUserId: 5 }),
+        (error) => error.status === 409 && /evidencia suficiente/i.test(error.message),
+    );
+    assert.equal(calls.some(({ statement }) => statement.startsWith("INSERT INTO wallet_transactions")), false);
 });

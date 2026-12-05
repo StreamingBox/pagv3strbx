@@ -314,6 +314,33 @@ router.get("/admin/renewals/logs", requireAuth, requireRole("admin"), async (req
         const [rows] = await pool.query(
             `SELECT
                 srl.*,
+                CASE
+                    WHEN srl.state_before_json IS NOT NULL AND srl.state_after_json IS NOT NULL THEN 1
+                    WHEN srl.previous_account_id IS NOT NULL
+                     AND srl.previous_account_id = srl.new_account_id
+                     AND srl.previous_expires_at IS NOT NULL
+                     AND srl.new_expires_at IS NOT NULL
+                     AND NOT EXISTS (
+                         SELECT 1 FROM subscription_renewal_logs active_later
+                         WHERE active_later.subscription_id = srl.subscription_id
+                           AND active_later.id > srl.id
+                           AND active_later.reversed_at IS NULL
+                     )
+                     AND EXISTS (
+                         SELECT 1 FROM subscription_renewal_logs successor
+                         WHERE successor.id = (
+                             SELECT MIN(candidate.id)
+                             FROM subscription_renewal_logs candidate
+                             WHERE candidate.subscription_id = srl.subscription_id
+                               AND candidate.id > srl.id
+                         )
+                           AND successor.reversed_at IS NOT NULL
+                           AND successor.state_before_json IS NOT NULL
+                           AND successor.previous_account_id = srl.new_account_id
+                           AND successor.new_account_id = srl.new_account_id
+                     ) THEN 1
+                    ELSE 0
+                END AS has_reversible_history,
                 u.email AS user_email,
                 u.name AS user_name,
                 actor.email AS actor_email,

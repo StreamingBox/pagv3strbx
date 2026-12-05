@@ -39,6 +39,72 @@ function subscriptionStateMatches(row, state) {
         && (Number(row.platform_account_id || 0) || null) === (Number(state.platform_account_id || 0) || null);
 }
 
+async function reconstructLegacySnapshots(conn, log, subscription, currentAccounts) {
+    const accountId = Number(log.new_account_id || 0);
+    if (!accountId || accountId !== Number(log.previous_account_id || 0)) return null;
+
+    const [successors] = await conn.query(
+        `SELECT id, previous_account_id, new_account_id, previous_expires_at,
+                state_before_json, reversed_at
+         FROM subscription_renewal_logs
+         WHERE subscription_id = ? AND id > ?
+         ORDER BY id ASC
+         LIMIT 1
+         FOR UPDATE`,
+        [log.subscription_id, log.id]
+    );
+    const successor = successors[0];
+    const after = parseSnapshot(successor?.state_before_json);
+    if (!successor?.reversed_at || !after?.subscription || !Array.isArray(after.accounts)
+        || Number(successor.previous_account_id) !== accountId
+        || Number(successor.new_account_id) !== accountId) return null;
+
+    const previousExpiry = log.previous_subscription_expires_at
+        ? formatStoredDateOnly(log.previous_subscription_expires_at)
+        : formatDateOnlyBogota(log.previous_expires_at);
+    const previousAccountExpiry = formatDateOnlyBogota(log.previous_expires_at);
+    const renewedExpiry = formatDateOnlyBogota(log.new_expires_at);
+    const renewedOn = formatDateOnlyBogota(log.created_at);
+    const afterAccount = after.accounts.length === 1 ? after.accounts[0] : null;
+    if (!previousExpiry || previousExpiry === "-" || previousExpiry !== previousAccountExpiry
+        || !renewedExpiry || renewedExpiry === "-"
+        || !renewedOn || renewedOn === "-" || previousExpiry < renewedOn || previousExpiry >= renewedExpiry
+        || toSqlDateTime(successor.previous_expires_at) !== toSqlDateTime(log.new_expires_at)
+        || formatStoredDateOnly(after.subscription.expires_at) !== renewedExpiry
+        || String(after.subscription.status) !== "active"
+        || Number(after.subscription.is_attended || 0) !== 0
+        || after.subscription.expiration_hidden_at
+        || Number(after.subscription.platform_account_id || 0) !== accountId
+        || Number(afterAccount?.id || 0) !== accountId
+        || toSqlDateTime(afterAccount?.expires_at) !== toSqlDateTime(log.new_expires_at)
+        || Number(afterAccount?.assigned_to_user_id || 0) !== Number(log.user_id)
+        || !afterAccount?.assigned_at
+        || !["assigned", "sold"].includes(String(afterAccount.status || "").toLowerCase())) return null;
+
+    if (!subscriptionStateMatches(subscription, after.subscription)
+        || currentAccounts.length !== 1
+        || !accountStateMatches(currentAccounts[0], afterAccount)) return null;
+
+    const before = {
+        subscription: {
+            expires_at: previousExpiry,
+            status: "active",
+            is_attended: 0,
+            expiration_hidden_at: null,
+            platform_account_id: accountId,
+        },
+        accounts: [{
+            ...afterAccount,
+            expires_at: toSqlDateTime(log.previous_expires_at),
+        }],
+    };
+
+    return {
+        before: { ...before, snapshot_source: "verified_reversed_successor" },
+        after: { ...after, snapshot_source: "verified_reversed_successor" },
+    };
+}
+
 async function reverseSubscriptionRenewal({ conn = pool, renewalLogId, actorUserId }) {
     const [[log]] = await conn.query(
         `SELECT *
@@ -77,8 +143,8 @@ async function reverseSubscriptionRenewal({ conn = pool, renewalLogId, actorUser
     );
     if (laterRenewals.length) throw conflict("Hay una renovación posterior activa. Devuelve primero la más reciente.");
 
-    const before = parseSnapshot(log.state_before_json);
-    const after = parseSnapshot(log.state_after_json);
+    let before = parseSnapshot(log.state_before_json);
+    let after = parseSnapshot(log.state_after_json);
     const accountIds = [...new Set([log.previous_account_id, log.new_account_id]
         .map(Number).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
     let currentAccounts = [];
@@ -94,8 +160,13 @@ async function reverseSubscriptionRenewal({ conn = pool, renewalLogId, actorUser
         currentAccounts = rows;
     }
 
+    let reconstructedSnapshots = null;
     if (!before?.subscription || !after?.subscription) {
-        throw conflict("Esta renovación es anterior al registro de estado reversible. No se modificó el saldo ni la suscripción.");
+        reconstructedSnapshots = await reconstructLegacySnapshots(conn, log, subscription, currentAccounts);
+        if (!reconstructedSnapshots) {
+            throw conflict("Esta renovación antigua no tiene evidencia suficiente para reconstruir su estado anterior. No se modificó el saldo ni la suscripción.");
+        }
+        ({ before, after } = reconstructedSnapshots);
     }
 
     if (!subscriptionStateMatches(subscription, after.subscription)) {
@@ -216,10 +287,19 @@ async function reverseSubscriptionRenewal({ conn = pool, renewalLogId, actorUser
 
     await conn.query(
         `UPDATE subscription_renewal_logs
-         SET reversed_at = UTC_TIMESTAMP(), reversed_by_user_id = ?,
+         SET state_before_json = ?,
+             state_after_json = ?,
+             reversed_at = UTC_TIMESTAMP(), reversed_by_user_id = ?,
              reversal_wallet_transaction_id = ?, reversal_sales_adjustment_id = ?
          WHERE id = ? AND reversed_at IS NULL`,
-        [actorUserId, walletTransactionId, salesAdjustmentId, log.id]
+        [
+            JSON.stringify(before),
+            JSON.stringify(after),
+            actorUserId,
+            walletTransactionId,
+            salesAdjustmentId,
+            log.id,
+        ]
     );
 
     return {
@@ -232,6 +312,7 @@ async function reverseSubscriptionRenewal({ conn = pool, renewalLogId, actorUser
         newBalance,
         walletTransactionId,
         salesAdjustmentId,
+        snapshotSource: reconstructedSnapshots ? "verified_reversed_successor" : "stored_snapshot",
     };
 }
 

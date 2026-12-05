@@ -476,7 +476,7 @@ export default function AdminRenewals() {
                                             <td style={{ padding: "12px 14px", minWidth: 150 }}>
                                                 {log.reversed_at ? (
                                                     <span style={{ color: "#fbbf24", fontWeight: 800 }}>Devuelta</span>
-                                                ) : log.state_before_json && log.state_after_json ? (
+                                                ) : (log.state_before_json && log.state_after_json) || Number(log.has_reversible_history) === 1 ? (
                                                     <button
                                                         type="button"
                                                         className="btn-ghost"
@@ -487,7 +487,7 @@ export default function AdminRenewals() {
                                                         {reversingLogId === Number(log.id) ? "Devolviendo..." : "Devolver renovación"}
                                                     </button>
                                                 ) : (
-                                                    <span title="Esta renovación es anterior a la captura reversible del estado." style={{ color: "var(--muted)", fontSize: 12 }}>Historial antiguo</span>
+                                                    <span title="No existe evidencia suficiente para restaurar saldo, suscripción y cuenta." style={{ color: "var(--muted)", fontSize: 12 }}>Historial antiguo</span>
                                                 )}
                                             </td>
                                         </tr>
@@ -545,7 +545,7 @@ export default function AdminRenewals() {
                                     </div>
                                     {log.reversed_at ? (
                                         <div style={{ marginTop: 12, color: "#fbbf24", fontWeight: 800 }}>Renovación devuelta</div>
-                                    ) : log.state_before_json && log.state_after_json ? (
+                                    ) : (log.state_before_json && log.state_after_json) || Number(log.has_reversible_history) === 1 ? (
                                         <button
                                             type="button"
                                             className="btn-ghost"
@@ -556,7 +556,7 @@ export default function AdminRenewals() {
                                             {reversingLogId === Number(log.id) ? "Devolviendo..." : "Devolver renovación"}
                                         </button>
                                     ) : (
-                                        <div style={{ marginTop: 12, color: "var(--muted)", fontSize: 12 }}>Historial antiguo: no reversible automáticamente.</div>
+                                        <div style={{ marginTop: 12, color: "var(--muted)", fontSize: 12 }}>Historial antiguo: sin evidencia suficiente para restaurar saldo y fechas.</div>
                                     )}
                                 </div>
                             ))}

@@ -119,6 +119,7 @@ async function getOrdersHistory({ userId, from, to, platformId, q, page = 1, lim
        LEFT JOIN (
          SELECT subscription_id, COUNT(*) AS renewal_count
          FROM subscription_renewal_logs
+         WHERE reversed_at IS NULL
          GROUP BY subscription_id
        ) rl ON rl.subscription_id = s.id
        WHERE s.user_id = ? AND s.id IN (${subPlaceholders})`,
@@ -274,6 +275,7 @@ async function getRenewalsHistory({
          LEFT JOIN (
            SELECT subscription_id, COUNT(*) AS renewal_count
            FROM subscription_renewal_logs
+           WHERE reversed_at IS NULL
            GROUP BY subscription_id
          ) rl ON rl.subscription_id = s.id
          WHERE ${whereSql}`,
@@ -321,6 +323,7 @@ async function getRenewalsHistory({
          LEFT JOIN (
            SELECT subscription_id, COUNT(*) AS renewal_count
            FROM subscription_renewal_logs
+           WHERE reversed_at IS NULL
            GROUP BY subscription_id
          ) rl ON rl.subscription_id = s.id
          WHERE ${whereSql}

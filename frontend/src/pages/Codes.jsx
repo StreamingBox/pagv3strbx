@@ -294,6 +294,8 @@ export default function Codes() {
                 }
                 const response = await apiGet(`/orders/${subscriptionId}/totp`, { timeoutMs: 60000 });
                 if (!response.ok) {
+                    const missingYoutubeSubscription = /suscripcion valida de youtube/i.test(String(response.data?.message || ""));
+                    if (isAdmin && response.status === 404 && missingYoutubeSubscription) return;
                     setData({ ok: false, status: "totp_error", message: response.data?.message || "No se pudo consultar el código temporal." });
                     return;
                 }

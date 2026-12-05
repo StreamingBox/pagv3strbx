@@ -3,6 +3,7 @@ const pool = require("../db");
 const requireAuth = require("../middleware/requireAuth");
 const requireRole = require("../middleware/requireRole");
 const { renewSubscription } = require("../services/renewal.service");
+const { reverseSubscriptionRenewal } = require("../services/renewalReversal.service");
 const { enqueueNotification } = require("../services/notificationOutbox.service");
 const {
     excludeInactiveMasterAccountSql,
@@ -283,13 +284,14 @@ router.get("/admin/renewals/logs", requireAuth, requireRole("admin"), async (req
         if (q) {
             const qq = `%${q}%`;
             where.push(`(
+                CAST(srl.subscription_id AS CHAR) LIKE ? OR
                 srl.renewal_order_code LIKE ? OR
                 srl.previous_order_code LIKE ? OR
                 u.email LIKE ? OR
                 p.name LIKE ? OR
                 actor.email LIKE ?
             )`);
-            params.push(qq, qq, qq, qq, qq);
+            params.push(qq, qq, qq, qq, qq, qq);
         }
 
         if (actorRole) {
@@ -315,10 +317,12 @@ router.get("/admin/renewals/logs", requireAuth, requireRole("admin"), async (req
                 u.email AS user_email,
                 u.name AS user_name,
                 actor.email AS actor_email,
+                reversed_actor.email AS reversed_by_email,
                 p.name AS platform_name
              FROM subscription_renewal_logs srl
              JOIN users u ON u.id = srl.user_id
              LEFT JOIN users actor ON actor.id = srl.actor_user_id
+             LEFT JOIN users reversed_actor ON reversed_actor.id = srl.reversed_by_user_id
              LEFT JOIN platforms p ON p.id = srl.platform_id
              ${whereSql}
              ORDER BY srl.created_at DESC, srl.id DESC
@@ -337,6 +341,31 @@ router.get("/admin/renewals/logs", requireAuth, requireRole("admin"), async (req
     } catch (err) {
         console.error("Error GET /admin/renewals/logs:", err);
         return res.status(500).json({ message: "Error cargando logs de renovaciones." });
+    }
+});
+
+router.post("/admin/renewals/:id/reverse", requireAuth, requireRole("admin"), async (req, res) => {
+    const renewalLogId = Number(req.params.id);
+    if (!Number.isInteger(renewalLogId) || renewalLogId <= 0) {
+        return res.status(400).json({ message: "ID de renovación inválido." });
+    }
+
+    const conn = await pool.getConnection();
+    try {
+        await conn.beginTransaction();
+        const result = await reverseSubscriptionRenewal({
+            conn,
+            renewalLogId,
+            actorUserId: req.user.id,
+        });
+        await conn.commit();
+        return res.json({ ok: true, ...result });
+    } catch (error) {
+        await conn.rollback();
+        console.error("Error POST /admin/renewals/:id/reverse:", error);
+        return res.status(error?.status || 500).json({ message: error?.message || "No se pudo devolver la renovación." });
+    } finally {
+        conn.release();
     }
 });
 

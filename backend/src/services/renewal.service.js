@@ -14,6 +14,30 @@ const { automaticUnitCostForPlan } = require("../utils/profitCosts");
 const { strbxReportedNetflixAccountSql } = require("../utils/strbxReportedAccounts");
 const { assertUserCanPurchasePlatforms } = require("./userPlatformRestrictions.service");
 
+function snapshotDateTime(value) {
+    return value ? toSqlDateTime(value) : null;
+}
+
+function snapshotSubscription(row) {
+    return {
+        expires_at: formatStoredDateOnly(row.expires_at),
+        status: String(row.status || ""),
+        is_attended: Number(row.is_attended || 0),
+        expiration_hidden_at: snapshotDateTime(row.expiration_hidden_at),
+        platform_account_id: Number(row.platform_account_id || 0) || null,
+    };
+}
+
+function snapshotAccount(row) {
+    return {
+        id: Number(row.id),
+        status: String(row.status || ""),
+        assigned_to_user_id: Number(row.assigned_to_user_id || 0) || null,
+        assigned_at: snapshotDateTime(row.assigned_at),
+        expires_at: snapshotDateTime(row.expires_at),
+    };
+}
+
 async function renewSubscription({
     conn,
     subscriptionId,
@@ -30,11 +54,14 @@ async function renewSubscription({
     const [rows] = await conn.query(
         `SELECT s.id, s.user_id, s.platform_id, s.platform_price_id, s.platform_account_id,
                 s.duration_id, s.expires_at, s.price AS subscription_price, s.currency,
-                s.status, IFNULL(s.is_attended, 0) AS is_attended,
+                s.status, IFNULL(s.is_attended, 0) AS is_attended, s.expiration_hidden_at,
                 d.days, p.name AS platform_name, p.slug AS platform_slug, u.email AS user_email,
                 p.type AS platform_type,
                 p.show_device_rule AS platform_show_device_rule,
                 p.product_details,
+                pa.status AS previous_account_status,
+                pa.assigned_to_user_id AS previous_account_assigned_to_user_id,
+                pa.assigned_at AS previous_account_assigned_at,
                 pa.expires_at AS account_expires_at,
                 pa.unit_cost AS account_unit_cost,
                 pa.unit_cost_currency AS account_unit_cost_currency,
@@ -70,7 +97,8 @@ async function renewSubscription({
     const [[renewalStats]] = await conn.query(
         `SELECT COUNT(*) AS renewal_count
          FROM subscription_renewal_logs
-         WHERE subscription_id = ?`,
+         WHERE subscription_id = ?
+           AND reversed_at IS NULL`,
         [subscriptionId]
     );
     const renewalCount = Number(renewalStats?.renewal_count || 0);
@@ -120,6 +148,7 @@ async function renewSubscription({
         `SELECT renewal_order_code, new_expires_at, created_at
          FROM subscription_renewal_logs
          WHERE subscription_id = ?
+           AND reversed_at IS NULL
            AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)
          ORDER BY created_at DESC
          LIMIT 1`,
@@ -158,7 +187,15 @@ async function renewSubscription({
     const newAccountExpiry = toSqlDateTime(bogotaDateOnlyToUtcEndOfDay(newExpiry));
 
     const previousAccountId = Number(sub.platform_account_id || 0) || null;
+    const previousAccountSnapshot = previousAccountId ? {
+        id: previousAccountId,
+        status: String(sub.previous_account_status || ""),
+        assigned_to_user_id: Number(sub.previous_account_assigned_to_user_id || 0) || null,
+        assigned_at: snapshotDateTime(sub.previous_account_assigned_at),
+        expires_at: snapshotDateTime(sub.account_expires_at),
+    } : null;
     let finalAccountId = previousAccountId;
+    let newAccountSnapshot = null;
     let accountChanged = false;
     const recordedRenewalUnitCost = Number(sub.account_unit_cost || 0);
     const recordedRenewalUnitCostCurrency = normalizeCurrency(sub.account_unit_cost_currency || "COP", "COP");
@@ -179,7 +216,8 @@ async function renewSubscription({
 
         if (finalAccountId !== previousAccountId) {
             const [newAccountRows] = await conn.query(
-                `SELECT id, platform_id, status, unit_cost, unit_cost_currency
+                `SELECT id, platform_id, status, assigned_to_user_id, assigned_at, expires_at,
+                        unit_cost, unit_cost_currency
                  FROM platform_accounts
                  WHERE id = ?
                  LIMIT 1
@@ -207,6 +245,7 @@ async function renewSubscription({
             }
 
             accountChanged = true;
+            newAccountSnapshot = snapshotAccount(newAccount);
             const newRecordedUnitCost = Number(newAccount.unit_cost || 0);
             renewalUnitCost = newRecordedUnitCost > 0
                 ? newRecordedUnitCost
@@ -234,6 +273,10 @@ async function renewSubscription({
 
     const previousOrderId = previousOrderRows[0]?.id || null;
     const previousOrderCode = previousOrderRows[0]?.order_code || null;
+    const renewalStateBefore = {
+        subscription: snapshotSubscription(sub),
+        accounts: [previousAccountSnapshot, newAccountSnapshot].filter(Boolean),
+    };
 
     const updateFields = [
         "expires_at = ?",
@@ -284,6 +327,31 @@ async function renewSubscription({
                 [newAccountExpiry, previousAccountId]
             );
     }
+
+    const [[subscriptionAfter]] = await conn.query(
+        `SELECT id, expires_at, status, is_attended, expiration_hidden_at, platform_account_id
+         FROM subscriptions
+         WHERE id = ?
+         LIMIT 1`,
+        [subscriptionId]
+    );
+    const snapshotAccountIds = [...new Set([previousAccountId, finalAccountId].filter(Boolean))].sort((a, b) => a - b);
+    let accountsAfter = [];
+    if (snapshotAccountIds.length) {
+        const [accountRowsAfter] = await conn.query(
+            `SELECT id, status, assigned_to_user_id, assigned_at, expires_at
+             FROM platform_accounts
+             WHERE id IN (${snapshotAccountIds.map(() => "?").join(",")})
+             ORDER BY id
+             FOR UPDATE`,
+            snapshotAccountIds
+        );
+        accountsAfter = accountRowsAfter.map(snapshotAccount);
+    }
+    const renewalStateAfter = {
+        subscription: snapshotSubscription(subscriptionAfter),
+        accounts: accountsAfter,
+    };
 
     const renewalOrderCode = makeOrderCode().replace(/^ORD-/, "RENO-");
     const [renewalOrderIns] = await conn.query(
@@ -355,8 +423,9 @@ async function renewSubscription({
             (subscription_id, previous_order_id, previous_order_code, renewal_order_id, renewal_order_code,
              user_id, actor_user_id, actor_role, platform_id, platform_price_id,
              previous_account_id, new_account_id, previous_expires_at, new_expires_at,
-             amount_charged, currency, deduct_wallet, wallet_id, balance_before, balance_after, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             amount_charged, currency, deduct_wallet, wallet_id, balance_before, balance_after, note,
+             previous_subscription_expires_at, state_before_json, state_after_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
             subscriptionId,
             previousOrderId,
@@ -379,6 +448,9 @@ async function renewSubscription({
             balanceBefore,
             balanceAfter,
             renewalNote,
+            previousExpiry,
+            JSON.stringify(renewalStateBefore),
+            JSON.stringify(renewalStateAfter),
         ]
     );
 

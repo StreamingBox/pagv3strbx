@@ -56,7 +56,10 @@ export default function AdminRenewals() {
     const [logsTotal, setLogsTotal] = useState(0);
     const [logsLoading, setLogsLoading] = useState(true);
     const [logsError, setLogsError] = useState("");
+    const [logsNotice, setLogsNotice] = useState("");
     const [logsQuery, setLogsQuery] = useState("");
+    const [logsRevision, setLogsRevision] = useState(0);
+    const [reversingLogId, setReversingLogId] = useState(null);
 
     async function logout() {
         try { await apiLogout(); } catch (e) { console.error(e); }
@@ -107,7 +110,7 @@ export default function AdminRenewals() {
 
         void loadLogs();
         return () => { cancelled = true; };
-    }, [logsPage, logsLimit, logsQuery, result]);
+    }, [logsPage, logsLimit, logsQuery, logsRevision, result]);
 
     async function performSearch(id) {
         if (!id) return;
@@ -171,6 +174,24 @@ export default function AdminRenewals() {
             setRenewErr(e?.message || "No se pudo procesar la renovación.");
         } finally {
             setRenewing(false);
+        }
+    }
+
+    async function handleReverseRenewal(log) {
+        const amount = Number(log.amount_charged || 0).toLocaleString("es-CO");
+        if (!window.confirm(`Se devolverán ${amount} ${log.currency} al saldo y se restaurarán la vigencia y el estado previos. La operación original quedará en el historial. ¿Continuar?`)) return;
+
+        setReversingLogId(Number(log.id));
+        setLogsError("");
+        setLogsNotice("");
+        try {
+            const data = await apiFetch(`/admin/renewals/${log.id}/reverse`, { method: "POST" });
+            setLogsNotice(`Renovación ${log.renewal_order_code} devuelta. Se acreditaron ${Number(data.refundAmount || 0).toLocaleString("es-CO")} ${data.currency} y se restauró el vencimiento ${formatDateOnlyDisplay(data.previousExpiry)}.`);
+            setLogsRevision((revision) => revision + 1);
+        } catch (error) {
+            setLogsError(error?.message || "No se pudo devolver la renovación.");
+        } finally {
+            setReversingLogId(null);
         }
     }
 
@@ -409,6 +430,7 @@ export default function AdminRenewals() {
                         </div>
 
                         {logsError ? <div className="error" style={{ marginTop: 12 }}>{logsError}</div> : null}
+                        {logsNotice ? <div role="status" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 10, color: "#10b981", background: "rgba(16,185,129,.1)", border: "1px solid rgba(16,185,129,.3)" }}>{logsNotice}</div> : null}
 
                         <div style={{ color: "var(--muted)", fontSize: 13, marginTop: 14, marginBottom: 12 }}>
                             Mostrando {logsLimit} por página, ordenadas de la más reciente a la más antigua.
@@ -418,21 +440,22 @@ export default function AdminRenewals() {
                             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                                 <thead>
                                     <tr style={{ background: "rgba(0,0,0,0.2)", textAlign: "left" }}>
-                                        {["Fecha", "Renovación", "Usuario", "Plataforma", "Actor", "Cobro", "Vencimiento"].map((h) => (
+                                        {["Fecha", "Renovación", "Usuario", "Plataforma", "Actor", "Cobro", "Vencimiento", "Acción"].map((h) => (
                                             <th key={h} style={{ padding: "12px 14px", fontSize: 11, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.6px" }}>{h}</th>
                                         ))}
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {logsLoading ? (
-                                        <tr><td colSpan={7} style={{ padding: "30px 14px", color: "var(--muted)", textAlign: "center" }}>Cargando renovaciones...</td></tr>
+                                        <tr><td colSpan={8} style={{ padding: "30px 14px", color: "var(--muted)", textAlign: "center" }}>Cargando renovaciones...</td></tr>
                                     ) : logs.length === 0 ? (
-                                        <tr><td colSpan={7} style={{ padding: "30px 14px", color: "var(--muted)", textAlign: "center" }}>No hay renovaciones registradas.</td></tr>
+                                        <tr><td colSpan={8} style={{ padding: "30px 14px", color: "var(--muted)", textAlign: "center" }}>No hay renovaciones registradas.</td></tr>
                                     ) : logs.map((log) => (
                                         <tr key={log.id} style={{ borderTop: "1px solid var(--stroke2)" }}>
                                             <td style={{ padding: "12px 14px", color: "var(--muted)" }}>{formatBogotaDateTime(log.created_at)}</td>
                                             <td style={{ padding: "12px 14px" }}>
                                                 <div style={{ fontWeight: 700, color: "var(--text)" }}>{log.renewal_order_code}</div>
+                                                <div style={{ fontSize: 12, color: "var(--muted)" }}>Suscripción #{log.subscription_id}</div>
                                                 <div style={{ fontSize: 12, color: "var(--muted)" }}>Anterior: {log.previous_order_code || "—"}</div>
                                             </td>
                                             <td style={{ padding: "12px 14px", color: "var(--text)" }}>{log.user_email}</td>
@@ -443,11 +466,29 @@ export default function AdminRenewals() {
                                             </td>
                                             <td style={{ padding: "12px 14px", color: "var(--text)" }}>
                                                 {Number(log.amount_charged || 0).toLocaleString("es-CO")} {log.currency}
-                                                <div style={{ fontSize: 12, color: "var(--muted)" }}>{Number(log.deduct_wallet) === 1 ? "Descontado de wallet" : "Sin descuento"}</div>
+                                                <div style={{ fontSize: 12, color: "var(--muted)" }}>{log.reversed_at ? "Devuelto a wallet" : Number(log.deduct_wallet) === 1 ? "Descontado de wallet" : "Sin descuento"}</div>
                                             </td>
                                             <td style={{ padding: "12px 14px" }}>
                                                 <div style={{ fontSize: 12, color: "var(--muted)" }}>Antes: {formatBogotaDate(log.previous_expires_at)}</div>
                                                 <div style={{ fontWeight: 700, color: "#10b981" }}>Nuevo: {formatBogotaDate(log.new_expires_at)}</div>
+                                                {log.reversed_at ? <div style={{ fontSize: 12, color: "#fbbf24", marginTop: 4 }}>Devuelta {formatBogotaDateTime(log.reversed_at)} por {log.reversed_by_email || "administrador"}</div> : null}
+                                            </td>
+                                            <td style={{ padding: "12px 14px", minWidth: 150 }}>
+                                                {log.reversed_at ? (
+                                                    <span style={{ color: "#fbbf24", fontWeight: 800 }}>Devuelta</span>
+                                                ) : log.state_before_json && log.state_after_json ? (
+                                                    <button
+                                                        type="button"
+                                                        className="btn-ghost"
+                                                        disabled={reversingLogId !== null}
+                                                        onClick={() => void handleReverseRenewal(log)}
+                                                        style={{ width: "auto", padding: "7px 10px", color: "#fbbf24", borderColor: "rgba(245,158,11,.4)", opacity: reversingLogId === Number(log.id) ? 0.6 : 1 }}
+                                                    >
+                                                        {reversingLogId === Number(log.id) ? "Devolviendo..." : "Devolver renovación"}
+                                                    </button>
+                                                ) : (
+                                                    <span title="Esta renovación es anterior a la captura reversible del estado." style={{ color: "var(--muted)", fontSize: 12 }}>Historial antiguo</span>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
@@ -469,6 +510,7 @@ export default function AdminRenewals() {
                                     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
                                         <div>
                                             <div style={{ fontWeight: 900, color: "var(--text)", fontSize: 15 }}>{log.renewal_order_code}</div>
+                                            <div style={{ color: "var(--muted)", fontSize: 12 }}>Suscripción #{log.subscription_id}</div>
                                             <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 4 }}>{formatBogotaDateTime(log.created_at)}</div>
                                         </div>
                                         <div style={{ color: "#10b981", fontWeight: 800, fontSize: 13 }}>
@@ -494,12 +536,28 @@ export default function AdminRenewals() {
                                             <div style={{ color: "var(--muted)", fontSize: 11, textTransform: "uppercase", marginBottom: 4 }}>Vencimiento</div>
                                             <div style={{ color: "var(--muted)", fontSize: 12 }}>Antes: {formatBogotaDate(log.previous_expires_at)}</div>
                                             <div style={{ color: "#10b981", fontWeight: 800 }}>Nuevo: {formatBogotaDate(log.new_expires_at)}</div>
+                                            {log.reversed_at ? <div style={{ color: "#fbbf24", fontSize: 12, marginTop: 4 }}>Devuelta por {log.reversed_by_email || "administrador"}</div> : null}
                                         </div>
                                     </div>
 
                                     <div style={{ marginTop: 10, fontSize: 12, color: "var(--muted)" }}>
-                                        Anterior: {log.previous_order_code || "—"} · {Number(log.deduct_wallet) === 1 ? "Descontado de wallet" : "Sin descuento"}
+                                        Anterior: {log.previous_order_code || "—"} · {log.reversed_at ? "Devuelto a wallet" : Number(log.deduct_wallet) === 1 ? "Descontado de wallet" : "Sin descuento"}
                                     </div>
+                                    {log.reversed_at ? (
+                                        <div style={{ marginTop: 12, color: "#fbbf24", fontWeight: 800 }}>Renovación devuelta</div>
+                                    ) : log.state_before_json && log.state_after_json ? (
+                                        <button
+                                            type="button"
+                                            className="btn-ghost"
+                                            disabled={reversingLogId !== null}
+                                            onClick={() => void handleReverseRenewal(log)}
+                                            style={{ width: "auto", padding: "7px 10px", marginTop: 12, color: "#fbbf24", borderColor: "rgba(245,158,11,.4)" }}
+                                        >
+                                            {reversingLogId === Number(log.id) ? "Devolviendo..." : "Devolver renovación"}
+                                        </button>
+                                    ) : (
+                                        <div style={{ marginTop: 12, color: "var(--muted)", fontSize: 12 }}>Historial antiguo: no reversible automáticamente.</div>
+                                    )}
                                 </div>
                             ))}
                         </div>

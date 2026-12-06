@@ -351,9 +351,11 @@ async function requestCodeForOrder({ orderNumber, platformSlug, user, action = "
         };
     }
 
-    const isActive = String(sub.status || "").toLowerCase() === "active";
+    const subscriptionStatus = String(sub.status || "").toLowerCase();
+    const isActive = subscriptionStatus === "active";
     const notExpired = !sub.expires_at || !isStoredDateOnlyExpired(sub.expires_at);
-    if (!isActive || !notExpired) {
+    const isExpired = subscriptionStatus === "expired" || !notExpired;
+    if ((!isActive || !notExpired) && !(isAdmin && isExpired)) {
         return {
             http: 400,
             body: { ok: false, status: "subscription_inactive", message: "Pedido/cuenta no activa o vencida" },

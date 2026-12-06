@@ -290,6 +290,43 @@ test("lets administrators inspect another user's active YouTube subscription wit
     assert.doesNotMatch(lookupCalls[0].sql, /s\.user_id/);
 });
 
+test("lets administrators inspect an expired YouTube subscription without consuming a request limit", async () => {
+    const encrypted = encryptTotpSecret(RFC_SECRET, KEY);
+    const lookupCalls = [];
+    const row = {
+        subscription_id: 84,
+        subscription_status: "expired",
+        subscription_expired: 1,
+        platform_account_id: 58,
+        platform_name: "YouTube Premium",
+        encrypted_secret: encrypted.ciphertext,
+        secret_iv: encrypted.iv,
+        secret_auth_tag: encrypted.authTag,
+    };
+    const db = createTotpDb(row);
+    db.requestLimit.count = 5;
+    db.getConnection = async () => {
+        assert.fail("Administrator requests should not use the customer request counter");
+    };
+    db.query = async (sql, params) => {
+        lookupCalls.push({ sql, params });
+        return [[row]];
+    };
+
+    const result = await getSubscriptionTotp({
+        subscriptionId: 84,
+        userId: 999,
+        isAdmin: true,
+        now: 59_000,
+        db,
+        keyValue: KEY,
+    });
+
+    assert.equal(result.code, "287082");
+    assert.equal(db.requestLimit.count, 5);
+    assert.deepEqual(lookupCalls[0].params, [84]);
+});
+
 test("does not generate codes for expired subscriptions or other platforms", async () => {
     const base = {
         subscription_id: 81,

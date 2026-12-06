@@ -255,7 +255,9 @@ async function getSubscriptionTotp({
     if (!row || !isYoutubeTotpProduct(`${row.platform_name || ""} ${row.platform_slug || ""}`)) {
         throw errorWithStatus("No se encontro una suscripcion valida de YouTube para este usuario.", 404);
     }
-    if (row.subscription_status !== "active" || Number(row.subscription_expired) === 1) {
+    const subscriptionStatus = String(row.subscription_status || "").toLowerCase();
+    const isExpired = subscriptionStatus === "expired" || Number(row.subscription_expired) === 1;
+    if ((subscriptionStatus !== "active" || isExpired) && !(isAdmin && isExpired)) {
         throw errorWithStatus("La suscripcion ya no esta activa.", 403);
     }
     if (!row.encrypted_secret || !row.secret_iv || !row.secret_auth_tag) {

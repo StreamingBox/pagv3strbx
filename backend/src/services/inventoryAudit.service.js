@@ -318,7 +318,8 @@ async function getInventoryAudit(rulesInput) {
                   WHERE active_sub.platform_account_id = pa.id
                     AND active_sub.status = 'active'
                     AND DATE(active_sub.expires_at) >= ${BOGOTA_TODAY_SQL}) AS active_subscription_count,
-                (SELECT DATE_FORMAT(${bogotaDateSql("active_sub.expires_at")}, '%Y-%m-%d')
+                /* Keep this contract date aligned with Inventory and Vencimientos. */
+                (SELECT DATE_FORMAT(DATE(active_sub.expires_at), '%Y-%m-%d')
                    FROM subscriptions active_sub
                   WHERE active_sub.platform_account_id = pa.id
                     AND active_sub.status = 'active'

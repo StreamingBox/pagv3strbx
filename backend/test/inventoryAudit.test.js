@@ -12,6 +12,28 @@ test("normalizes profile references and removes repeated platforms", () => {
     ]), [{ platformId: 11, expectedProfiles: 7 }]);
 });
 
+test("uses the same subscription contract date as inventory and expirations", async () => {
+    const queries = [];
+    const originalQuery = pool.query;
+    pool.query = async (sql) => {
+        queries.push(sql);
+        if (sql.includes("SELECT id, name, slug, is_active")) {
+            return [[{ id: 11, name: "Netflix", slug: "netflix", is_active: 1 }], []];
+        }
+        return [[], []];
+    };
+
+    try {
+        await getInventoryAudit(rules);
+    } finally {
+        pool.query = originalQuery;
+    }
+
+    const accountQuery = queries.find((sql) => sql.includes("FROM platform_accounts pa"));
+    assert.match(accountQuery, /SELECT DATE_FORMAT\(DATE\(active_sub\.expires_at\), '%Y-%m-%d'\)/);
+    assert.doesNotMatch(accountQuery, /DATE\(CONVERT_TZ\(active_sub\.expires_at/);
+});
+
 test("allows reactivation when a disabled inventory record still has its previous assigned status", async () => {
     const queries = [];
     const originalQuery = pool.query;

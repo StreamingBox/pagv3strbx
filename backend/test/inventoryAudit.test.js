@@ -34,6 +34,34 @@ test("uses the same subscription contract date as inventory and expirations", as
     assert.doesNotMatch(accountQuery, /DATE\(CONVERT_TZ\(active_sub\.expires_at/);
 });
 
+test("does not exclude provider accounts for a one-day expiry, but excludes older ones", async () => {
+    const queries = [];
+    const originalQuery = pool.query;
+    pool.query = async (sql) => {
+        queries.push(sql);
+        if (sql.includes("SELECT id, name, slug, is_active")) {
+            return [[{ id: 11, name: "Netflix", slug: "netflix", is_active: 1 }], []];
+        }
+        return [[], []];
+    };
+
+    try {
+        await getInventoryAudit(rules);
+    } finally {
+        pool.query = originalQuery;
+    }
+
+    const providerQuery = queries.find((sql) => sql.includes("FROM provider_accounts pa"));
+    assert.match(providerQuery, /pa\.expires_at < DATE_SUB\(DATE\(CONVERT_TZ\(UTC_TIMESTAMP\(\), '\+00:00', '-05:00'\)\), INTERVAL 1 DAY\)\) AS provider_expired/);
+
+    const yesterday = buildAuditRows([], rules, [{ ...provider, expires_at: "2026-12-08", provider_expired: 0 }])[0];
+    const older = buildAuditRows([], rules, [{ ...provider, expires_at: "2026-12-07", provider_expired: 1 }])[0];
+    assert.equal(yesterday.accountActive, true);
+    assert.equal(yesterday.excludedReason, null);
+    assert.equal(older.accountActive, false);
+    assert.equal(older.excludedReason, "provider_expired");
+});
+
 test("allows reactivation when a disabled inventory record still has its previous assigned status", async () => {
     const queries = [];
     const originalQuery = pool.query;

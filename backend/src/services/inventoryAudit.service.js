@@ -373,7 +373,7 @@ async function getInventoryAudit(rulesInput) {
                pa.platform_id, p.name AS platform_name, pa.account_email, pa.status,
                DATE_FORMAT(pa.expires_at, '%Y-%m-%d') AS expires_at,
                DATE_FORMAT(pa.card_renewal_date, '%Y-%m-%d') AS card_renewal_date,
-               (pa.expires_at < ${BOGOTA_TODAY_SQL}) AS provider_expired,
+               (pa.expires_at < DATE_SUB(${BOGOTA_TODAY_SQL}, INTERVAL 1 DAY)) AS provider_expired,
                ma.status AS master_status, ma.notes AS master_note
           FROM provider_accounts pa
           JOIN providers provider ON provider.id = pa.provider_id

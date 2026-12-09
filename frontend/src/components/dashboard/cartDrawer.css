@@ -210,6 +210,31 @@
     align-items: flex-start;
 }
 
+.cart-checkout-btn {
+    isolation: isolate;
+    overflow: hidden;
+    min-width: 180px;
+    position: relative;
+}
+
+.cart-checkout-shader {
+    position: absolute;
+    inset: 2px;
+    overflow: hidden;
+    border-radius: 8px;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.cart-checkout-label {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
 /* Profit box */
 .cart-profitBox {
     padding: 12px;
@@ -312,5 +337,9 @@
 @media (max-width: 520px) {
     .cart-profitBox {
         min-width: 100%;
+    }
+
+    .cart-checkout-btn {
+        flex: 1 1 100%;
     }
 }

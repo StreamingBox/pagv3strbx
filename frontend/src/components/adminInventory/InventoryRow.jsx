@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, Star } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, CirclePause, DollarSign, Headphones, KeyRound, Pencil, Star, Unlock } from "lucide-react";
 import { formatBogotaDate } from "../../utils/datetime.js";
 import { splitProfileHistory } from "./profileHistory.js";
 
@@ -371,8 +371,6 @@ export default function InventoryRow({ it, detail, detailLoading, detailError, i
     const badgeColor = accountState.color;
     const badgeText = accountState.label;
 
-    const rowBtnStyle = { padding: "4px 10px", fontSize: 11, height: "auto", borderRadius: 6, minWidth: 0, whiteSpace: "nowrap" };
-
     return (
         <>
             <motion.tr
@@ -413,39 +411,49 @@ export default function InventoryRow({ it, detail, detailLoading, detailError, i
                     {formatBogotaDate(it.display_expires_at || it.expires_at)}
                 </td>
                 <td style={{ padding: "14px 16px" }}>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", maxWidth: 220 }}>
-                        <button className="btn-ghost" disabled={saving} onClick={onSell} style={{ ...rowBtnStyle, background: "#10b981", color: "white", border: "none", fontWeight: 700 }}>💰 Vender</button>
-                        <button className="btn-ghost" disabled={saving || !it.sale_id} onClick={onSupport} style={{ ...rowBtnStyle, background: "rgba(13,166,242,0.14)", color: "#0da6f2", border: "1px solid rgba(13,166,242,0.35)", fontWeight: 700 }} title={it.sale_id ? "Generar soporte" : "Sin venta activa"}>
+                    <div className="inventory-row-actions">
+                        <button className="btn-ghost inventory-row-action inventory-row-action--sell" disabled={saving} onClick={onSell}>
+                            <DollarSign size={13} aria-hidden="true" /> Vender
+                        </button>
+                        <button className="btn-ghost inventory-row-action inventory-row-action--support" disabled={saving || !it.sale_id} onClick={onSupport} title={it.sale_id ? "Generar soporte" : "Sin venta activa"}>
+                            <Headphones size={13} aria-hidden="true" />
                             Soporte
                         </button>
-                        <button className="btn-ghost" disabled={saving} onClick={() => setShow((s) => !s)} style={{ ...rowBtnStyle, border: show ? "1px solid #10b981" : "1px solid var(--stroke)", color: show ? "#10b981" : "var(--text)", background: show ? "rgba(16,185,129,0.1)" : "var(--input-bg)" }}>
+                        <button className={`btn-ghost inventory-row-action${show ? " inventory-row-action--active" : ""}`} disabled={saving} onClick={() => setShow((s) => !s)}>
+                            {show ? <Check size={13} aria-hidden="true" /> : <KeyRound size={13} aria-hidden="true" />}
                             {show ? "Ocultar" : "Credenciales"}
                         </button>
-                        <button className="btn-ghost" disabled={saving} onClick={onEdit} style={{ ...rowBtnStyle, background: "rgba(245,158,11,0.12)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.35)", fontWeight: 700 }}>
+                        <button className="btn-ghost inventory-row-action inventory-row-action--edit" disabled={saving} onClick={onEdit}>
+                            <Pencil size={13} aria-hidden="true" />
                             Editar
                         </button>
                         <button
-                            className="btn-ghost"
+                            className={`btn-ghost inventory-row-action inventory-row-action--icon${it.sale_priority ? " inventory-row-action--priority" : ""}`}
                             type="button"
                             disabled={saving}
                             onClick={() => onUpdate({ sale_priority: !it.sale_priority })}
                             aria-label={it.sale_priority ? "Quitar prioridad de venta" : "Priorizar cuenta en ventas automáticas"}
                             aria-pressed={Boolean(it.sale_priority)}
                             title={it.sale_priority ? "Quitar prioridad de venta" : "Priorizar primero en ventas automáticas"}
-                            style={{ ...rowBtnStyle, width: 30, height: 28, padding: 3, color: it.sale_priority ? "#f59e0b" : "var(--muted)", background: it.sale_priority ? "rgba(245,158,11,0.12)" : "var(--input-bg)", border: `1px solid ${it.sale_priority ? "rgba(245,158,11,0.35)" : "var(--stroke)"}` }}
                         >
                             <Star size={14} fill={it.sale_priority ? "currentColor" : "none"} />
                         </button>
-                        <button className="btn-ghost" disabled={saving} onClick={() => onUpdate({ status: "available" })} style={{ ...rowBtnStyle, background: "var(--input-bg)" }} title="Marcar disponible">🟢</button>
-                        <button className="btn-ghost" disabled={saving} onClick={() => onUpdate({ status: "inactive" })} style={{ ...rowBtnStyle, background: "var(--input-bg)" }} title="Marcar inactiva">⚪</button>
-                        <button className="btn-ghost" disabled={saving} onClick={() => onUpdate({ status: "down" })} style={{ ...rowBtnStyle, background: "var(--input-bg)" }} title="Marcar caída">🔴</button>
+                        <button className="btn-ghost inventory-row-action inventory-row-action--icon inventory-row-action--available" disabled={saving} onClick={() => onUpdate({ status: "available" })} title="Marcar disponible" aria-label="Marcar disponible">
+                            <Check size={14} aria-hidden="true" />
+                        </button>
+                        <button className="btn-ghost inventory-row-action inventory-row-action--icon inventory-row-action--inactive" disabled={saving} onClick={() => onUpdate({ status: "inactive" })} title="Marcar inactiva" aria-label="Marcar inactiva">
+                            <CirclePause size={14} aria-hidden="true" />
+                        </button>
+                        <button className="btn-ghost inventory-row-action inventory-row-action--icon inventory-row-action--down" disabled={saving} onClick={() => onUpdate({ status: "down" })} title="Marcar caída" aria-label="Marcar caída">
+                            <AlertTriangle size={14} aria-hidden="true" />
+                        </button>
                         <button
-                            className="btn-ghost"
+                            className="btn-ghost inventory-row-action inventory-row-action--release"
                             disabled={saving}
                             onClick={() => onUpdate({ reset_assign: true })}
-                            style={{ ...rowBtnStyle, background: "rgba(245,158,11,0.12)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.35)", fontWeight: 800 }}
                             title="Liberar cuenta"
                         >
+                            <Unlock size={13} aria-hidden="true" />
                             Liberar
                         </button>
                     </div>

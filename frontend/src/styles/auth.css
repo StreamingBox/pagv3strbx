@@ -351,34 +351,54 @@ select.select-inline:focus {
 
 .btn {
     height: 48px;
-    border-radius: 12px;
-    border: 0;
-    background: var(--accent-gradient);
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, .14);
+    background: linear-gradient(125deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), #405ce8);
     color: white;
     font-weight: 700;
     font-family: var(--font);
-    font-size: 15px;
-    letter-spacing: .4px;
+    font-size: 14px;
+    letter-spacing: 0;
     cursor: pointer;
     position: relative;
     overflow: hidden;
-    transition: transform .15s ease, box-shadow .15s ease;
-    box-shadow: 0 4px 16px rgba(13, 166, 242, .25);
+    transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+    box-shadow: 0 4px 14px rgba(13, 166, 242, .22);
 }
 
-.btn:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 32px rgba(13, 166, 242, .45);
+button,
+[role="button"] {
+    font-family: var(--font);
+    letter-spacing: 0;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+[role="button"]:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 76%, white 24%);
+    outline-offset: 2px;
+}
+
+button:disabled,
+[role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+}
+
+@media (hover: hover) {
+    .btn:hover:not(:disabled) {
+        transform: translateY(-1px);
+        filter: brightness(1.05);
+        box-shadow: 0 8px 22px rgba(13, 166, 242, .32);
+    }
 }
 
 .btn:active:not(:disabled) {
-    transform: translateY(0);
-    box-shadow: 0 2px 12px rgba(13, 166, 242, .30);
+    transform: scale(.985);
+    box-shadow: 0 2px 9px rgba(13, 166, 242, .24);
 }
 
 .btn:disabled {
-    opacity: .5;
-    cursor: not-allowed;
+    opacity: .54;
     transform: none;
     box-shadow: none;
 }
@@ -386,23 +406,45 @@ select.select-inline:focus {
 .btn-ghost {
     height: 42px;
     padding: 0 12px;
-    border-radius: 14px;
+    border-radius: 9px;
     border: 1px solid var(--stroke);
     background: transparent;
     color: var(--text);
     cursor: pointer;
-    transition: transform .12s ease, background .12s ease;
+    font-size: 13px;
+    font-weight: 650;
+    transition: transform .14s ease, background .14s ease, border-color .14s ease, box-shadow .14s ease;
     max-width: 100%;
     box-sizing: border-box;
 }
 
-.btn-ghost:hover {
-    transform: translateY(-1px);
-    background: rgba(255, 255, 255, .03);
+@media (hover: hover) {
+    .btn-ghost:hover:not(:disabled) {
+        transform: translateY(-1px);
+        background: color-mix(in srgb, var(--input-bg) 74%, white 6%);
+        border-color: color-mix(in srgb, var(--stroke) 55%, var(--accent) 45%);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
+    }
 }
 
-:root[data-theme="light"] .btn-ghost:hover {
-    background: rgba(10, 20, 40, .04);
+.btn-ghost:active:not(:disabled) {
+    transform: scale(.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn,
+    .btn-ghost,
+    .btn-buy,
+    .catalog-card__btn {
+        transition-duration: .01ms !important;
+    }
+
+    .btn:hover:not(:disabled),
+    .btn-ghost:hover:not(:disabled),
+    .btn:active:not(:disabled),
+    .btn-ghost:active:not(:disabled) {
+        transform: none;
+    }
 }
 
 .error {
@@ -1220,16 +1262,17 @@ tr {
     gap: 6px;
     padding: 0 16px;
     height: 38px;
-    border-radius: 12px;
-    border: 0;
-    background: linear-gradient(135deg, var(--accent) 0%, #3b52f0 100%);
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, .14);
+    background: linear-gradient(125deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), #405ce8);
     color: white;
     font-weight: 600;
     font-family: var(--font);
-    font-size: 13px;
+    font-size: 12px;
+    letter-spacing: 0;
     cursor: pointer;
-    box-shadow: 0 4px 16px rgba(13, 166, 242, .25);
-    transition: box-shadow .15s ease;
+    box-shadow: 0 4px 14px rgba(13, 166, 242, .2);
+    transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
     position: relative;
     overflow: hidden;
 }
@@ -1242,8 +1285,16 @@ tr {
     pointer-events: none;
 }
 
-.btn-buy:hover {
-    box-shadow: 0 8px 28px rgba(13, 166, 242, .45);
+.btn-buy:active:not(:disabled) {
+    transform: scale(.985);
+}
+
+@media (hover: hover) {
+    .btn-buy:hover:not(:disabled) {
+        transform: translateY(-1px);
+        filter: brightness(1.05);
+        box-shadow: 0 8px 22px rgba(13, 166, 242, .32);
+    }
 }
 
 /* Stock badge pulsante */

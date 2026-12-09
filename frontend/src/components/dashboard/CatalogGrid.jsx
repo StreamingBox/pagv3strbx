@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clock3, Flame, Info, ShoppingCart, Sparkles, TrendingDown, X } from "lucide-react";
+import { Bell, Clock3, Flame, Info, ShoppingCart, Sparkles, TrendingDown, X } from "lucide-react";
 import { animate } from "animejs";
 import { getPlatformLogoCandidates } from "../../utils/platform.js";
 import { displayCurrency } from "../../utils/currency.js";
@@ -443,30 +443,15 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                                     disabled={Boolean(item.purchaseBlocked)}
                                     onClick={() => !item.purchaseBlocked && onNotifyMe && onNotifyMe(item)}
                                     className="catalog-card__btn catalog-card__btn--notify"
-                                    style={{
-                                        background: "linear-gradient(135deg, #f59e0b, #d97706)",
-                                        color: "#fff",
-                                        fontWeight: "800",
-                                        textShadow: "0 1px 2px rgba(0,0,0,0.25)",
-                                        border: "1px solid rgba(255,255,255,0.2)",
-                                        justifyContent: "center",
-                                        display: "flex",
-                                        alignItems: "center",
-                                        gap: "6px"
-                                    }}
-                                    whileHover={{ scale: 1.05, boxShadow: "0 0 15px rgba(245, 158, 11, 0.4)" }}
-                                    whileTap={{ scale: 0.95 }}
+                                    title={item.purchaseBlocked ? "Producto no disponible" : "Avisarme cuando haya stock"}
                                 >
-                                    {item.purchaseBlocked ? "No disponible" : "🔔 Avísame"}
+                                    {item.purchaseBlocked ? "No disponible" : <><Bell size={13} aria-hidden="true" /> Avísame</>}
                                 </MotionButton>
                             ) : (
                                 <MotionButton
                                     className="catalog-card__btn"
                                     disabled={buyLoading || stockReached}
                                     onClick={() => handleAdd(item)}
-                                    whileHover={stockReached ? {} : { scale: 1.08 }}
-                                    whileTap={stockReached ? {} : { scale: 0.92 }}
-                                    transition={{ type: "spring", stiffness: 500, damping: 20 }}
                                     title={stockReached ? "Ya agregaste todo el stock disponible" : "Agregar al carrito"}
                                 >
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none"

@@ -2,6 +2,82 @@
     width: 100%;
 }
 
+.inventory-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 240px;
+}
+
+.inventory-row-action {
+    display: inline-flex;
+    min-width: 0;
+    height: 30px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 9px;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.inventory-row-action--sell {
+    border-color: rgba(16, 185, 129, .35);
+    background: rgba(16, 185, 129, .14);
+    color: #34d399;
+}
+
+.inventory-row-action--support {
+    border-color: rgba(34, 211, 238, .32);
+    background: rgba(34, 211, 238, .1);
+    color: #67e8f9;
+}
+
+.inventory-row-action--edit,
+.inventory-row-action--release,
+.inventory-row-action--priority {
+    border-color: rgba(245, 158, 11, .35);
+    background: rgba(245, 158, 11, .12);
+    color: #fbbf24;
+}
+
+.inventory-row-action--active,
+.inventory-row-action--available {
+    border-color: rgba(52, 211, 153, .38);
+    background: rgba(16, 185, 129, .12);
+    color: #34d399;
+}
+
+.inventory-row-action--inactive {
+    border-color: rgba(148, 163, 184, .34);
+    background: rgba(148, 163, 184, .1);
+    color: #cbd5e1;
+}
+
+.inventory-row-action--down {
+    border-color: rgba(248, 113, 113, .38);
+    background: rgba(239, 68, 68, .11);
+    color: #fca5a5;
+}
+
+.inventory-row-action--icon {
+    width: 30px;
+    padding: 0;
+}
+
+.inventory-row-action:disabled {
+    opacity: .48;
+}
+
+@media (max-width: 780px) {
+    .inventory-row-actions {
+        max-width: 260px;
+    }
+}
+
 .inventory-detail-wrap,
 .inventory-detail-card {
     width: 100%;

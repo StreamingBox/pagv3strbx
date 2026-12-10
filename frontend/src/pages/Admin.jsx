@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import AdminSidebar from "../components/admin/AdminSidebar.jsx";
-import AdminKpiCards from "../components/admin/AdminKpiCards.jsx";
+import AdminOverview from "../components/admin/AdminOverview.jsx";
 import { apiFetch } from "../api/api";
 import { useAuth } from "../context/AuthContext.jsx";
 import "../styles/special-effects.css";
@@ -109,7 +109,7 @@ export default function Admin() {
                         </MotionDiv>
                     </MotionDiv>
 
-                    <AdminKpiCards onNavigate={navigate} />
+                    <AdminOverview />
                 </main>
             </div>
         </div>

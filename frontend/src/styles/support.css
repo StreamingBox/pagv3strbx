@@ -1,3 +1,6 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source("../components/liquid-glass");
+
 .support-page {
     width: 100%;
     max-width: 1380px;
@@ -471,68 +474,68 @@
     opacity: 0.58;
 }
 
-.support-glass-button {
+.support-liquid-stage {
     position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.38);
-    color: #f4fdff;
-    background: linear-gradient(135deg, rgba(45, 212, 191, 0.64), rgba(14, 165, 233, 0.5));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 8px 20px rgba(14, 165, 233, 0.2);
-    -webkit-backdrop-filter: blur(14px) saturate(1.45);
-    backdrop-filter: blur(14px) saturate(1.45);
-    transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+    display: grid;
+    width: 238px;
+    min-height: 68px;
+    place-items: center;
 }
 
-.support-glass-button::before {
-    position: absolute;
-    z-index: 0;
-    inset: 1px 12% auto;
-    height: 1px;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.82);
-    content: "";
-}
-
-.support-glass-button::after {
+.support-liquid-stage__grid {
     position: absolute;
     z-index: 0;
     inset: 0;
-    background: radial-gradient(ellipse at 18% 0%, rgba(255, 255, 255, 0.3), transparent 58%);
-    content: "";
+    display: grid;
+    grid-template-columns: repeat(13, 18px);
+    grid-template-rows: repeat(5, 12px);
+    align-content: center;
+    justify-content: center;
     pointer-events: none;
 }
 
-.support-glass-button__content {
+.support-liquid-stage__grid span {
+    border-top: 1px solid rgba(103, 232, 249, 0.28);
+    border-left: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.support-liquid-glass {
     position: relative;
     z-index: 1;
+    transition: transform 180ms ease;
+}
+
+.support-liquid-glass[data-glass-tone="dark"] {
+    color: #f4fdff;
+}
+
+.support-liquid-glass[data-glass-tone="light"] {
+    color: #07111f;
+}
+
+.support-liquid-glass:hover:not(:disabled) {
+    transform: translateY(-1px);
+}
+
+.support-liquid-glass:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.support-liquid-glass:focus-visible {
+    outline: 2px solid #a5f3fc;
+    outline-offset: 3px;
+}
+
+.support-liquid-glass > span {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
 }
 
-.support-glass-button:hover:not(:disabled) {
-    transform: translateY(-1px);
-    background: linear-gradient(135deg, rgba(45, 212, 191, 0.78), rgba(14, 165, 233, 0.66));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 24px rgba(14, 165, 233, 0.28);
-}
-
-.support-glass-button:active:not(:disabled) {
-    transform: translateY(0);
-}
-
-.support-glass-button:focus-visible {
-    outline: 2px solid #a5f3fc;
-    outline-offset: 3px;
-}
-
-.support-glass-button:disabled {
-    transform: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .support-glass-button {
+    .support-liquid-glass {
         transition: none;
     }
 }
@@ -1469,6 +1472,10 @@
 
     .support-form__actions,
     .support-primary-button {
+        width: 100%;
+    }
+
+    .support-liquid-stage {
         width: 100%;
     }
 

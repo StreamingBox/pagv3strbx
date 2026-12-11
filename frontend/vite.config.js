@@ -1,5 +1,6 @@
 /* global process */
 import { defineConfig } from 'vite'
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import compression from 'vite-plugin-compression'
 import fs from 'node:fs'
@@ -49,6 +50,7 @@ export default defineConfig({
     globals: true,
   },
   plugins: [
+    tailwindcss(),
     react(),
     providerReleaseGuard(),
     criticalReleaseGuard(),
@@ -67,6 +69,7 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/recharts')) return 'vendor-recharts';
           if (id.includes('node_modules/@tanstack/react-query')) return 'vendor-react-query';
+          if (id.includes('node_modules/@ui-sdk/')) return 'vendor-liquid-glass';
         },
       },
     },

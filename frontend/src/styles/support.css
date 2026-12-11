@@ -471,6 +471,72 @@
     opacity: 0.58;
 }
 
+.support-glass-button {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+    color: #f4fdff;
+    background: linear-gradient(135deg, rgba(45, 212, 191, 0.64), rgba(14, 165, 233, 0.5));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 8px 20px rgba(14, 165, 233, 0.2);
+    -webkit-backdrop-filter: blur(14px) saturate(1.45);
+    backdrop-filter: blur(14px) saturate(1.45);
+    transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.support-glass-button::before {
+    position: absolute;
+    z-index: 0;
+    inset: 1px 12% auto;
+    height: 1px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.82);
+    content: "";
+}
+
+.support-glass-button::after {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    background: radial-gradient(ellipse at 18% 0%, rgba(255, 255, 255, 0.3), transparent 58%);
+    content: "";
+    pointer-events: none;
+}
+
+.support-glass-button__content {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.support-glass-button:hover:not(:disabled) {
+    transform: translateY(-1px);
+    background: linear-gradient(135deg, rgba(45, 212, 191, 0.78), rgba(14, 165, 233, 0.66));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 24px rgba(14, 165, 233, 0.28);
+}
+
+.support-glass-button:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.support-glass-button:focus-visible {
+    outline: 2px solid #a5f3fc;
+    outline-offset: 3px;
+}
+
+.support-glass-button:disabled {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .support-glass-button {
+        transition: none;
+    }
+}
+
 .support-ticket-list {
     display: grid;
     gap: 12px;

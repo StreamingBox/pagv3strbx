@@ -413,9 +413,11 @@ export default function Support() {
                             {success ? <div className="support-message support-message--success">{success}</div> : null}
 
                             <div className="support-form__actions">
-                                <button type="submit" className="support-primary-button" disabled={sending || isEvidenceLoading}>
-                                    <Send size={18} aria-hidden />
-                                    {sending ? "Enviando..." : "Enviar solicitud"}
+                                <button type="submit" className="support-primary-button support-glass-button" disabled={sending || isEvidenceLoading}>
+                                    <span className="support-glass-button__content">
+                                        <Send size={18} aria-hidden />
+                                        {sending ? "Enviando..." : "Enviar solicitud"}
+                                    </span>
                                 </button>
                             </div>
                         </form>

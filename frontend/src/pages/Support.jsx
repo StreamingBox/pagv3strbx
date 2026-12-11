@@ -3,7 +3,6 @@ import { Camera, CheckCircle2, Clock3, Headphones, ImagePlus, LoaderCircle, Refr
 import { useNavigate } from "react-router-dom";
 
 import { apiFetch, buildApiUrl } from "../api/api.js";
-import { GlassButton } from "../components/liquid-glass/glass-button";
 import Sidebar from "../components/dashboard/Sidebar.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import useAppLogout from "../hooks/useAppLogout.js";
@@ -414,28 +413,10 @@ export default function Support() {
                             {success ? <div className="support-message support-message--success">{success}</div> : null}
 
                             <div className="support-form__actions">
-                                <div className="support-liquid-stage">
-                                    <div className="support-liquid-stage__grid" aria-hidden="true">
-                                        {Array.from({ length: 65 }, (_, index) => {
-                                            const column = index % 13;
-                                            const row = Math.floor(index / 13);
-                                            const distance = Math.hypot((column - 6) / 6.5, (row - 2) / 2.5);
-                                            return <span key={index} style={{ opacity: Math.max(0.18, 1 - distance * 0.62) }} />;
-                                        })}
-                                    </div>
-                                    <GlassButton
-                                        type="submit"
-                                        size="md"
-                                        material="clear"
-                                        tint={0.16}
-                                        icon={<Send size={18} aria-hidden />}
-                                        iconPosition="start"
-                                        className="support-primary-button support-liquid-glass"
-                                        disabled={sending || isEvidenceLoading}
-                                    >
-                                        {sending ? "Enviando..." : "Enviar solicitud"}
-                                    </GlassButton>
-                                </div>
+                                <button type="submit" className="support-primary-button" disabled={sending || isEvidenceLoading}>
+                                    <Send size={18} aria-hidden />
+                                    {sending ? "Enviando..." : "Enviar solicitud"}
+                                </button>
                             </div>
                         </form>
                     </section>

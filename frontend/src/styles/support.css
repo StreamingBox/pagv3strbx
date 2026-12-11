@@ -1,6 +1,3 @@
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source("../components/liquid-glass");
-
 .support-page {
     width: 100%;
     max-width: 1380px;
@@ -472,72 +469,6 @@
 .support-primary-button:disabled {
     cursor: wait;
     opacity: 0.58;
-}
-
-.support-liquid-stage {
-    position: relative;
-    display: grid;
-    width: 238px;
-    min-height: 68px;
-    place-items: center;
-}
-
-.support-liquid-stage__grid {
-    position: absolute;
-    z-index: 0;
-    inset: 0;
-    display: grid;
-    grid-template-columns: repeat(13, 18px);
-    grid-template-rows: repeat(5, 12px);
-    align-content: center;
-    justify-content: center;
-    pointer-events: none;
-}
-
-.support-liquid-stage__grid span {
-    border-top: 1px solid rgba(103, 232, 249, 0.28);
-    border-left: 1px solid rgba(255, 255, 255, 0.18);
-}
-
-.support-liquid-glass {
-    position: relative;
-    z-index: 1;
-    transition: transform 180ms ease;
-}
-
-.support-liquid-glass[data-glass-tone="dark"] {
-    color: #f4fdff;
-}
-
-.support-liquid-glass[data-glass-tone="light"] {
-    color: #07111f;
-}
-
-.support-liquid-glass:hover:not(:disabled) {
-    transform: translateY(-1px);
-}
-
-.support-liquid-glass:active:not(:disabled) {
-    transform: translateY(0);
-}
-
-.support-liquid-glass:focus-visible {
-    outline: 2px solid #a5f3fc;
-    outline-offset: 3px;
-}
-
-.support-liquid-glass > span {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .support-liquid-glass {
-        transition: none;
-    }
 }
 
 .support-ticket-list {
@@ -1472,10 +1403,6 @@
 
     .support-form__actions,
     .support-primary-button {
-        width: 100%;
-    }
-
-    .support-liquid-stage {
         width: 100%;
     }
 

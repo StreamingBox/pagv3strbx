@@ -3,7 +3,7 @@ import { animate } from "animejs/animation";
 import { createScope } from "animejs/scope";
 import { stagger } from "animejs/utils";
 import { useNavigate } from "react-router-dom";
-import { ArrowRightLeft, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Crown, Download, Factory, FileSpreadsheet, RefreshCcw, RotateCcw, Save, Search, ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Crown, Download, Factory, FileSpreadsheet, History, RefreshCcw, RotateCcw, Save, Search, ShieldCheck, ToggleLeft, ToggleRight, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import { apiFetch as baseApiFetch, apiLogout } from "../api/api.js";
 import AdminSidebar from "../components/admin/AdminSidebar.jsx";
@@ -263,6 +263,10 @@ export default function AdminProviders() {
     const [providerReportAccount, setProviderReportAccount] = useState(null);
     const [providerReportNote, setProviderReportNote] = useState("");
     const [savingProviderReport, setSavingProviderReport] = useState(false);
+    const [costHistoryAccount, setCostHistoryAccount] = useState(null);
+    const [costHistoryRows, setCostHistoryRows] = useState([]);
+    const [loadingCostHistory, setLoadingCostHistory] = useState(false);
+    const [costHistoryError, setCostHistoryError] = useState("");
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const topRankingRef = useRef(null);
@@ -641,6 +645,21 @@ export default function AdminProviders() {
         }
     }
 
+    async function openCostHistory(account) {
+        setCostHistoryAccount(account);
+        setCostHistoryRows([]);
+        setCostHistoryError("");
+        setLoadingCostHistory(true);
+        try {
+            const rows = await apiFetch(`/admin/provider-accounts/${account.id}/cost-history`);
+            setCostHistoryRows(Array.isArray(rows) ? rows : []);
+        } catch (requestError) {
+            setCostHistoryError(requestError?.message || "No se pudo cargar el historial de costos.");
+        } finally {
+            setLoadingCostHistory(false);
+        }
+    }
+
     const activeProviders = providers.filter((item) => Number(item.isActive) === 1);
     const topProviders = useMemo(() => [...providers]
         .filter((provider) => Number(provider.activeAccountCount || 0) > 0)
@@ -887,7 +906,7 @@ export default function AdminProviders() {
                                 <td style={{ padding: "13px 11px", color: "var(--text)", fontSize: 12, whiteSpace: "nowrap" }}>{providerAmount(account.amount)} {account.currency}</td>
                                 <td title={account.providerReportNote || "Sin nota de seguimiento"} style={{ padding: "13px 11px", minWidth: 115, whiteSpace: "nowrap" }}><div style={{ color: reported ? "#fbbf24" : "var(--muted)", fontWeight: 800, fontSize: 12 }}>{reported ? "Reportada" : "Pendiente"}</div>{reported && <div style={{ color: "var(--muted)", fontSize: 10, marginTop: 3 }}>{shortDate(account.providerReportedAt)}</div>}</td>
                                 <td style={{ padding: "13px 11px", color: replaced ? "#fbbf24" : active ? "#86efac" : "#fca5a5", fontSize: 12, fontWeight: 800 }}>{replaced ? "Desactivada por reemplazo" : active ? "Activo" : "Desactivada"}</td>
-                                <td style={{ padding: "13px 11px", minWidth: 210, whiteSpace: "nowrap", verticalAlign: "top" }}><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap" }}><button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => editAccount(account)} title="Editar cuenta" aria-label={`Editar cuenta ${account.id}`}>✏️</button>{canReplace && <button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => openReplacement(account)} title="Reemplazar cuenta y conservar el historial" aria-label={`Reemplazar cuenta ${account.id}`}>🔄</button>}{canToggle && <button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => toggleAccount(account)} title={active ? "Desactivar cuenta" : "Activar cuenta"} aria-label={`${active ? "Desactivar" : "Activar"} cuenta ${account.id}`}>{active ? "⏸️" : "▶️"}</button>}<button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => openProviderReport(account)} title={reported ? "Ver y actualizar el reporte al proveedor" : "Marcar cuenta como reportada al proveedor"} aria-label={`${reported ? "Ver reporte de" : "Reportar"} cuenta ${account.id}`}>{reported ? "✅" : "🚩"}</button><button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => deleteAccount(account)} disabled={deletingAccountId === account.id || account.historyTotal > 1} title={account.historyTotal > 1 ? "Las cuentas con historial no se pueden eliminar" : "Eliminar cuenta duplicada"} aria-label={`Eliminar cuenta ${account.id}`}>🗑️</button></div></td>
+                                <td style={{ padding: "13px 11px", minWidth: 250, whiteSpace: "nowrap", verticalAlign: "top" }}><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap" }}><button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => editAccount(account)} title="Editar cuenta" aria-label={`Editar cuenta ${account.id}`}>✏️</button><button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => openCostHistory(account)} title="Ver historial de costos" aria-label={`Historial de costos cuenta ${account.id}`}><History size={15} aria-hidden /></button>{canReplace && <button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => openReplacement(account)} title="Reemplazar cuenta y conservar el historial" aria-label={`Reemplazar cuenta ${account.id}`}>🔄</button>}{canToggle && <button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => toggleAccount(account)} title={active ? "Desactivar cuenta" : "Activar cuenta"} aria-label={`${active ? "Desactivar" : "Activar"} cuenta ${account.id}`}>{active ? "⏸️" : "▶️"}</button>}<button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => openProviderReport(account)} title={reported ? "Ver y actualizar el reporte al proveedor" : "Marcar cuenta como reportada al proveedor"} aria-label={`${reported ? "Ver reporte de" : "Reportar"} cuenta ${account.id}`}>{reported ? "✅" : "🚩"}</button><button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => deleteAccount(account)} disabled={deletingAccountId === account.id || account.historyTotal > 1} title={account.historyTotal > 1 ? "Las cuentas con historial no se pueden eliminar" : "Eliminar cuenta duplicada"} aria-label={`Eliminar cuenta ${account.id}`}>🗑️</button></div></td>
                             </tr>;
                         })}
                         {!visibleAccounts.length && <tr><td colSpan="12" style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>No hay cuentas de proveedor para este filtro.</td></tr>}
@@ -1208,11 +1227,12 @@ export default function AdminProviders() {
                                 </div>
                                 <div className="admin-providers-form-grid admin-providers-form-grid--amount" style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: 12 }}>
                                     <div>
-                                        <label style={labelStyle}>Valor de compra</label>
+                                        <label style={labelStyle}>{editingAccountId ? "Valor próxima renovación" : "Valor de compra"}</label>
                                         <input style={inputStyle} type="number" min="0" step="0.01" value={accountForm.amount} onChange={(event) => setAccountForm({ ...accountForm, amount: event.target.value })} placeholder="0" />
+                                        {editingAccountId && <div style={{ marginTop: 4, color: "var(--muted)", fontSize: 11 }}>El costo vigente se conserva hasta {shortDate(accounts.find((account) => Number(account.id) === Number(editingAccountId))?.expiresAt)}. El nuevo valor se aplicará al periodo siguiente.</div>}
                                     </div>
                                     <div>
-                                        <label style={labelStyle}>Moneda *</label>
+                                        <label style={labelStyle}>{editingAccountId ? "Moneda próxima renovación *" : "Moneda *"}</label>
                                         <select style={inputStyle} value={accountForm.currency} onChange={(event) => setAccountForm({ ...accountForm, currency: event.target.value })}>
                                             <option value="COP">COP</option>
                                             <option value="USD">USD</option>
@@ -1232,6 +1252,29 @@ export default function AdminProviders() {
 
                     {renderAccountsTable()}
                 </main>
+                {costHistoryAccount && <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCostHistoryAccount(null); }} style={{ position: "fixed", inset: 0, zIndex: 120, display: "grid", placeItems: "center", padding: 18, background: "rgba(3, 8, 20, .72)" }}>
+                    <section role="dialog" aria-modal="true" aria-labelledby="provider-cost-history-title" style={{ width: "min(760px, 100%)", maxHeight: "min(720px, 90vh)", overflow: "auto", padding: 20, borderRadius: 14, border: "1px solid var(--stroke)", background: "var(--card)", boxShadow: "0 24px 70px rgba(0,0,0,.45)" }}>
+                        <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+                            <div>
+                                <h2 id="provider-cost-history-title" style={{ margin: 0, color: "var(--text)", fontSize: 18 }}>Historial de costos · #{costHistoryAccount.id}</h2>
+                                <p style={{ margin: "5px 0 0", color: "var(--muted)", fontSize: 12 }}>{costHistoryAccount.accountEmail} · {costHistoryAccount.providerName} · {costHistoryAccount.platformName}</p>
+                            </div>
+                            <button className="btn-ghost admin-providers-icon-action" type="button" onClick={() => setCostHistoryAccount(null)} aria-label="Cerrar historial de costos"><X size={16} aria-hidden /></button>
+                        </header>
+                        <div style={{ marginBottom: 14, padding: 11, borderRadius: 8, background: "rgba(13,166,242,.08)", border: "1px solid rgba(13,166,242,.24)", color: "var(--muted)", fontSize: 12 }}>
+                            Los valores nuevos empiezan el día siguiente al vencimiento actual. Las cuentas anteriores muestran el costo registrado al iniciar este historial.
+                        </div>
+                        {loadingCostHistory ? <div role="status" style={{ padding: 20, color: "var(--muted)" }}>Cargando historial...</div>
+                            : costHistoryError ? <div role="alert" style={{ padding: 14, color: "#fca5a5" }}>{costHistoryError}</div>
+                                : costHistoryRows.length ? <div style={{ display: "grid", gap: 8 }}>
+                                    {costHistoryRows.map((entry) => <article key={entry.id} style={{ display: "grid", gridTemplateColumns: "minmax(125px, .7fr) minmax(190px, 1.2fr) minmax(150px, .8fr)", gap: 12, alignItems: "center", padding: "12px 10px", borderBottom: "1px solid var(--stroke)" }}>
+                                        <div><strong style={{ color: "var(--text)", fontSize: 14 }}>{providerAmount(entry.amount)} {entry.currency}</strong><div style={{ marginTop: 3, color: "var(--muted)", fontSize: 10 }}>Costo</div></div>
+                                        <div style={{ color: "var(--text)", fontSize: 12 }}>{shortDate(entry.effectiveFrom)} – {entry.effectiveTo ? shortDate(entry.effectiveTo) : "Pendiente de renovación"}<div style={{ marginTop: 3, color: "var(--muted)", fontSize: 10 }}>Vigencia del valor</div></div>
+                                        <span style={{ justifySelf: "start", padding: "5px 8px", borderRadius: 6, color: entry.eventType === "renewal" ? "#86efac" : entry.eventType === "price_change" ? "#fbbf24" : "#93c5fd", background: "rgba(148,163,184,.1)", fontSize: 10, fontWeight: 800 }}>{entry.eventType === "renewal" ? "Renovación" : entry.eventType === "price_change" ? "Costo programado" : "Base histórica"}</span>
+                                    </article>)}
+                                </div> : <div style={{ padding: 18, color: "var(--muted)", textAlign: "center" }}>Esta cuenta aún no tiene periodos de costo registrados.</div>}
+                    </section>
+                </div>}
             </div>
         </div>
     );

@@ -29,6 +29,12 @@ function addCalendarDays(value, days = 30) {
     return parsed.toISOString().slice(0, 10);
 }
 
+function nextProviderCostPeriodStart(currentExpiry, today) {
+    const dayAfterExpiry = addCalendarDays(currentExpiry, 1);
+    if (!dayAfterExpiry) return null;
+    return dayAfterExpiry < today ? today : dayAfterExpiry;
+}
+
 function normalizeCurrency(value) {
     const currency = String(value || "").trim().toUpperCase();
     return ["COP", "USD"].includes(currency) ? currency : null;
@@ -38,4 +44,5 @@ module.exports = {
     addCalendarDays,
     isDateOnly,
     normalizeCurrency,
+    nextProviderCostPeriodStart,
 };

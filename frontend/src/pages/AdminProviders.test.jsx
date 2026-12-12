@@ -55,6 +55,29 @@ describe("saved provider account interface", () => {
         expect(screen.getByText("Fecha renovación tarjeta")).toBeInTheDocument();
     });
 
+    it("shows each provider cost with its effective date range", async () => {
+        const costHistory = [
+            { id: 1, amount: 33952, currency: "COP", effectiveFrom: "2026-12-05", effectiveTo: "2027-01-07", eventType: "initial" },
+            { id: 2, amount: 36000, currency: "COP", effectiveFrom: "2027-01-08", effectiveTo: null, eventType: "price_change" },
+        ];
+        apiFetch.mockImplementation(async (path) => ({
+            ok: true,
+            data: path === "/admin/providers" ? [{ id: 1, name: "Proveedor A", isActive: 1 }]
+                : path === "/admin/provider-platforms" ? [{ id: 18, name: "Netflix Internacional" }]
+                    : path === "/admin/provider-accounts/12/cost-history" ? costHistory : accounts,
+        }));
+
+        await loadedPage();
+        fireEvent.click(screen.getByRole("button", { name: "Historial de costos cuenta 12" }));
+
+        const dialog = await screen.findByRole("dialog", { name: "Historial de costos · #12" });
+        expect(within(dialog).getByText("33.952 COP")).toBeInTheDocument();
+        expect(within(dialog).getByText("05/12/2026 – 07/01/2027")).toBeInTheDocument();
+        expect(within(dialog).getByText("36.000 COP")).toBeInTheDocument();
+        expect(within(dialog).getByText("08/01/2027 – Pendiente de renovación")).toBeInTheDocument();
+        expect(within(dialog).getByText("Costo programado")).toBeInTheDocument();
+    });
+
     it("ranks only providers with active Netflix accounts", async () => {
         apiFetch.mockImplementation(async (path) => ({
             ok: true,

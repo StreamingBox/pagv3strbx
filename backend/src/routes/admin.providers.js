@@ -6,6 +6,7 @@ const {
     addCalendarDays,
     isDateOnly,
     normalizeCurrency,
+    nextProviderCostPeriodStart,
 } = require("../services/providerAccounts.service");
 const { currentBogotaDateOnly } = require("../utils/date");
 const { isStrbxReportedNetflixProviderAccount } = require("../utils/strbxReportedAccounts");
@@ -359,25 +360,59 @@ router.get("/admin/provider-accounts", requireAuth, requireRole("admin"), async 
     }
 });
 
+router.get("/admin/provider-accounts/:id/cost-history", requireAuth, requireRole("admin"), async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id) return res.status(400).json({ message: "Cuenta de proveedor inválida." });
+
+    try {
+        const [rows] = await pool.query(
+            `SELECT id,
+                    amount,
+                    currency,
+                    DATE_FORMAT(effective_from, '%Y-%m-%d') AS effectiveFrom,
+                    DATE_FORMAT(effective_to, '%Y-%m-%d') AS effectiveTo,
+                    event_type AS eventType,
+                    created_at AS createdAt
+               FROM provider_account_cost_history
+              WHERE provider_account_id = ?
+              ORDER BY effective_from ASC, id ASC`,
+            [id]
+        );
+        return res.json(rows);
+    } catch (error) {
+        console.error("[admin/provider-accounts] cost history error", error);
+        return res.status(500).json({ message: "No se pudo cargar el historial de costos." });
+    }
+});
+
 router.post("/admin/provider-accounts", requireAuth, requireRole("admin"), async (req, res) => {
     const payload = accountPayload(req.body);
     const validationError = validateAccountPayload(payload, { passwordRequired: false });
     if (validationError) return res.status(400).json({ message: validationError });
 
+    let conn;
     try {
-        const [providerRows] = await pool.query(
+        conn = await pool.getConnection();
+        await conn.beginTransaction();
+        const [providerRows] = await conn.query(
             "SELECT id FROM providers WHERE id = ? AND is_active = 1 LIMIT 1",
             [payload.providerId]
         );
-        if (!providerRows.length) return res.status(400).json({ message: "El proveedor no existe o está inactivo." });
+        if (!providerRows.length) {
+            await conn.rollback();
+            return res.status(400).json({ message: "El proveedor no existe o está inactivo." });
+        }
 
-        const [platformRows] = await pool.query(
+        const [platformRows] = await conn.query(
             "SELECT id FROM platforms WHERE id = ? AND is_active = 1 LIMIT 1",
             [payload.platformId]
         );
-        if (!platformRows.length) return res.status(400).json({ message: "La plataforma debe estar activa." });
+        if (!platformRows.length) {
+            await conn.rollback();
+            return res.status(400).json({ message: "La plataforma debe estar activa." });
+        }
 
-        const [result] = await pool.query(
+        const [result] = await conn.query(
             `INSERT INTO provider_accounts (
                 provider_id, platform_id, account_email, account_password,
                 purchase_date, expires_at, card_renewal_date, ip_address, amount, currency, status
@@ -395,10 +430,20 @@ router.post("/admin/provider-accounts", requireAuth, requireRole("admin"), async
                 payload.currency,
             ]
         );
+        await conn.query(
+            `INSERT INTO provider_account_cost_history (
+                provider_account_id, amount, currency, effective_from, effective_to, event_type, changed_by_user_id
+             ) VALUES (?, ?, ?, ?, ?, 'initial', ?)`,
+            [result.insertId, payload.amount, payload.currency, payload.purchaseDate, payload.expiresAt, req.user.id]
+        );
+        await conn.commit();
         return res.status(201).json(await getAccountById(result.insertId));
     } catch (error) {
+        try { await conn?.rollback(); } catch { /* transaction may already be closed */ }
         console.error("[admin/provider-accounts] create error", error);
         return res.status(500).json({ message: "No se pudo crear la cuenta del proveedor." });
+    } finally {
+        conn?.release();
     }
 });
 
@@ -406,8 +451,11 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ message: "Cuenta de proveedor inválida." });
 
+    let conn;
     try {
-        const [existingRows] = await pool.query(
+        conn = await pool.getConnection();
+        await conn.beginTransaction();
+        const [existingRows] = await conn.query(
             `SELECT pa.provider_id AS providerId, provider.name AS providerName,
                     pa.platform_id AS platformId, platform.name AS platformName,
                     pa.account_email AS accountEmail, pa.account_password AS accountPassword,
@@ -419,11 +467,14 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
              FROM provider_accounts pa
              JOIN providers provider ON provider.id = pa.provider_id
              JOIN platforms platform ON platform.id = pa.platform_id
-             WHERE pa.id = ? LIMIT 1`,
+             WHERE pa.id = ? LIMIT 1 FOR UPDATE`,
             [id]
         );
         const existing = existingRows[0];
-        if (!existing) return res.status(404).json({ message: "Cuenta de proveedor no encontrada." });
+        if (!existing) {
+            await conn.rollback();
+            return res.status(404).json({ message: "Cuenta de proveedor no encontrada." });
+        }
 
         const body = req.body || {};
         const renewalRequested = body.renew === true
@@ -431,6 +482,7 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
             || String(body.action || "").trim().toLowerCase() === "renew";
         const protectedReportedAccount = isStrbxReportedNetflixProviderAccount(existing);
         if (renewalRequested && protectedReportedAccount) {
+            await conn.rollback();
             return res.status(409).json({ message: "Esta cuenta Netflix de Streaming Box está reportada y no se puede renovar." });
         }
         if (protectedReportedAccount && (
@@ -441,6 +493,7 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
             || (body.accountEmail !== undefined && String(body.accountEmail).trim().toLowerCase() !== String(existing.accountEmail).trim().toLowerCase())
             || (body.account_email !== undefined && String(body.account_email).trim().toLowerCase() !== String(existing.accountEmail).trim().toLowerCase())
         )) {
+            await conn.rollback();
             return res.status(409).json({ message: "Cierra el reporte al proveedor antes de cambiar el proveedor, la plataforma o el correo de esta cuenta." });
         }
         const renewalDate = currentBogotaDateOnly();
@@ -462,21 +515,30 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
             payload.expiresAt = calculateRenewedExpiry(existing.expiresAt, renewalDate);
         }
         const validationError = validateAccountPayload(payload, { passwordRequired: false });
-        if (validationError) return res.status(400).json({ message: validationError });
+        if (validationError) {
+            await conn.rollback();
+            return res.status(400).json({ message: validationError });
+        }
 
-        const [providerRows] = await pool.query(
+        const [providerRows] = await conn.query(
             "SELECT id FROM providers WHERE id = ? AND is_active = 1 LIMIT 1",
             [payload.providerId]
         );
-        if (!providerRows.length) return res.status(400).json({ message: "El proveedor no existe o está inactivo." });
-        const [platformRows] = await pool.query(
+        if (!providerRows.length) {
+            await conn.rollback();
+            return res.status(400).json({ message: "El proveedor no existe o está inactivo." });
+        }
+        const [platformRows] = await conn.query(
             "SELECT id FROM platforms WHERE id = ? AND is_active = 1 LIMIT 1",
             [payload.platformId]
         );
-        if (!platformRows.length) return res.status(400).json({ message: "La plataforma debe estar activa." });
+        if (!platformRows.length) {
+            await conn.rollback();
+            return res.status(400).json({ message: "La plataforma debe estar activa." });
+        }
 
         const status = body.status === undefined ? existing.status : (String(body.status).toLowerCase() === "inactive" ? "inactive" : "active");
-        await pool.query(
+        await conn.query(
             `UPDATE provider_accounts SET
                 provider_id = ?, platform_id = ?, account_email = ?, account_password = ?,
                 purchase_date = ?, expires_at = ?, card_renewal_date = ?, ip_address = ?, amount = ?, currency = ?, status = ?
@@ -496,10 +558,50 @@ router.patch("/admin/provider-accounts/:id", requireAuth, requireRole("admin"), 
                 id,
             ]
         );
+        const amountChanged = Number(payload.amount) !== Number(existing.amount)
+            || payload.currency !== normalizeCurrency(existing.currency);
+        if (renewalRequested || amountChanged) {
+            const periodStart = nextProviderCostPeriodStart(existing.expiresAt, renewalDate);
+            if (!periodStart) throw new Error("No se pudo calcular el inicio del siguiente periodo de costo.");
+
+            await conn.query(
+                `UPDATE provider_account_cost_history
+                    SET effective_to = ?
+                  WHERE provider_account_id = ?
+                    AND effective_from <= ?
+                    AND (effective_to IS NULL OR effective_to > ?)`,
+                [existing.expiresAt, id, existing.expiresAt, existing.expiresAt]
+            );
+
+            await conn.query(
+                `INSERT INTO provider_account_cost_history (
+                    provider_account_id, amount, currency, effective_from, effective_to, event_type, changed_by_user_id
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE
+                    amount = VALUES(amount),
+                    currency = VALUES(currency),
+                    effective_to = VALUES(effective_to),
+                    event_type = VALUES(event_type),
+                    changed_by_user_id = VALUES(changed_by_user_id)`,
+                [
+                    id,
+                    payload.amount,
+                    payload.currency,
+                    periodStart,
+                    renewalRequested ? payload.expiresAt : null,
+                    renewalRequested ? "renewal" : "price_change",
+                    req.user.id,
+                ]
+            );
+        }
+        await conn.commit();
         return res.json(await getAccountById(id));
     } catch (error) {
+        try { await conn?.rollback(); } catch { /* transaction may already be closed */ }
         console.error("[admin/provider-accounts] update error", error);
         return res.status(500).json({ message: "No se pudo actualizar la cuenta del proveedor." });
+    } finally {
+        conn?.release();
     }
 });
 

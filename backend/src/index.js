@@ -227,7 +227,7 @@ const loginRateLimit = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     message: { ok: false, message: "Demasiados intentos de inicio de sesión. Intenta de nuevo en un minuto." },
-    // Do not lock users out when the database or another dependency returns 5xx.
+    // Solo cuentan intentos rechazados; accesos válidos y fallos internos no bloquean al CRM.
     skipFailedRequests: true,
     requestWasSuccessful: isCountableLoginAttemptResponse,
     skip: (req) => {

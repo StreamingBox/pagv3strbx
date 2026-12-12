@@ -2,7 +2,7 @@
 
 Monorepo de `Streaming Box` con frontend web en React/Vite, backend en Node.js/Express y recursos para APK Android con Capacitor.
 
-Versión actual: `1.1.4`
+Versión actual: `1.1.5`
 
 ## Estructura
 

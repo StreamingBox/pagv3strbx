@@ -3,7 +3,7 @@
 ```yaml
 format: design.md/1.0
 name: streaming-box
-version: 1.1.4
+version: 1.1.5
 mode: dark-first
 base_font: Space Grotesk
 ```

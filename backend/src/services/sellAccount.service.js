@@ -11,6 +11,7 @@ const {
     toSqlDateTime,
 } = require("../utils/date");
 const { buildDeliveryMessage } = require("../utils/deliveryMessage");
+const { beginAdminOperation, completeAdminOperation } = require("./adminOperationIdempotency.service");
 const { normalizeCurrency, sameCurrency } = require("../utils/currency");
 const { automaticUnitCostForPlan } = require("../utils/profitCosts");
 const { isUniversalPlusProduct } = require("../utils/productDeliveryProfile");
@@ -380,6 +381,7 @@ async function sellAccountsFromInventory(payload) {
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
+        if (payload.idempotency) await beginAdminOperation(conn, payload.idempotency);
 
         // Lock accounts in a deterministic order to reduce deadlocks.
         const accountIds = items.map((item) => item.accountId).sort((a, b) => a - b);
@@ -638,14 +640,12 @@ async function sellAccountsFromInventory(payload) {
             orderCode,
         });
 
-        await conn.commit();
-        schedulePlatformStockAlertCheck();
         const deliveryMessage = buildDeliveryMessage({
             orderCode,
             results,
             baseUrl: process.env.PUBLIC_BASE_URL || "http://localhost:3000",
         });
-        return {
+        const response = {
             ok: true,
             orderId,
             orderCode,
@@ -653,6 +653,7 @@ async function sellAccountsFromInventory(payload) {
             currency,
             items: results.map((result) => ({
                 subscriptionId: result.subscriptionId,
+                durationDays: Number(result.plan.days),
                 accountId: result.accountId,
                 platformPriceId: result.platformPriceId,
                 purchasedPlatformId: Number(result.purchasedPlatformId),
@@ -664,6 +665,12 @@ async function sellAccountsFromInventory(payload) {
             deliveryMessage,
             newBalance,
         };
+        if (payload.idempotency) {
+            await completeAdminOperation(conn, payload.idempotency, response, { orderId });
+        }
+        await conn.commit();
+        schedulePlatformStockAlertCheck();
+        return response;
     } catch (err) {
         await conn.rollback().catch(() => {});
         throw err;

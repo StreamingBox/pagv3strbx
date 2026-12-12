@@ -3,6 +3,14 @@ const pool = require("../db");
 const requireAuth = require("../middleware/requireAuth");
 const requireRole = require("../middleware/requireRole");
 const { renewSubscription } = require("../services/renewal.service");
+const {
+    beginAdminOperation,
+    completeAdminOperation,
+    isDuplicateKeyError,
+    replayAdminOperation,
+    requestFingerprint,
+    validIdempotencyKey,
+} = require("../services/adminOperationIdempotency.service");
 const { reverseSubscriptionRenewal } = require("../services/renewalReversal.service");
 const { enqueueNotification } = require("../services/notificationOutbox.service");
 const {
@@ -219,9 +227,21 @@ router.post("/admin/orders/:id/renew", requireAuth, requireRole("admin"), async 
         return res.status(400).json({ message: "ID de pedido inválido." });
     }
 
+    const rawKey = req.get("Idempotency-Key");
+    if (rawKey && !validIdempotencyKey(rawKey)) {
+        return res.status(400).json({ message: "La clave idempotente no tiene un formato válido." });
+    }
+    const operation = rawKey ? {
+        actorUserId: req.user.id,
+        key: rawKey,
+        type: "renewal",
+        requestHash: requestFingerprint({ method: "POST", path: `/admin/orders/${orderId}/renew`, body: req.body || {} }),
+    } : null;
+
     const conn = await pool.getConnection();
     try {
         await conn.beginTransaction();
+        if (operation) await beginAdminOperation(conn, operation);
         const result = await renewSubscription({
             conn,
             subscriptionId: orderId,
@@ -258,11 +278,24 @@ router.post("/admin/orders/:id/renew", requireAuth, requireRole("admin"), async 
             },
         });
 
+        if (operation) {
+            await completeAdminOperation(conn, operation, result, {
+                orderId: result.renewalOrderId,
+                subscriptionId: result.subscriptionId,
+            });
+        }
+
         await conn.commit();
 
         return res.json(result);
     } catch (err) {
         await conn.rollback();
+        if (operation && isDuplicateKeyError(err)) {
+            const replay = await replayAdminOperation(pool, operation).catch(() => ({ found: false }));
+            if (replay.conflict) return res.status(409).json({ code: "idempotency_conflict", message: "La clave ya se usó con otra solicitud." });
+            if (replay.expired) return res.status(410).json({ code: "idempotency_result_expired", message: "La renovación ya fue procesada; el resultado expiró y no se volverá a cobrar." });
+            if (replay.result) return res.status(200).json(replay.result);
+        }
         console.error("Error POST /admin/orders/:id/renew:", err);
         return res.status(err?.status || 500).json({ message: err?.message || "Error interno al renovar." });
     } finally {

@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
+process.env.JWT_ACCESS_SECRET = "test-only-secret-that-is-at-least-thirty-two-characters";
+
 const pool = require("../src/db");
 const tokenUtils = require("../src/utils/tokens");
 const providerReports = require("../src/utils/strbxReportedAccounts");
@@ -24,8 +26,9 @@ profitCosts.automaticUnitCostForPlan = () => 0;
 
 const { sellAccountsFromInventory, __test } = require("../src/services/sellAccount.service");
 
-function fakeConnection({ failSecondAccountUpdate = false } = {}) {
+function fakeConnection({ failSecondAccountUpdate = false, failIdempotencyComplete = false } = {}) {
     const queries = [];
+  const events = [];
     let nextSubscriptionId = 701;
     let platformUpdates = 0;
     const connection = {
@@ -34,23 +37,34 @@ function fakeConnection({ failSecondAccountUpdate = false } = {}) {
         rolledBack: false,
         released: false,
         writes: [],
-        async beginTransaction() { this.began = true; },
-        async commit() { this.committed = true; },
-        async rollback() { this.rolledBack = true; },
+        async beginTransaction() { this.began = true; events.push("begin"); },
+        async commit() { this.committed = true; events.push("commit"); },
+        async rollback() { this.rolledBack = true; events.push("rollback"); },
         release() { this.released = true; },
         async query(sql, params = []) {
             queries.push({ sql, params });
+            if (sql.includes("INSERT INTO admin_operation_idempotency")) {
+                events.push("idempotency-insert");
+                return [{ affectedRows: 1 }];
+            }
+            if (sql.includes("UPDATE admin_operation_idempotency")) {
+                events.push("idempotency-complete");
+                if (failIdempotencyComplete) throw new Error("simulated idempotency result write failure");
+                return [{ affectedRows: 1 }];
+            }
             if (sql.includes("FROM platform_accounts pa") && sql.includes("FOR UPDATE")) {
-                return [[
+                const accounts = [
                     { id: 9, platform_id: 42, status: "available", inventory_not_expired: 1, delivered_platform_is_active: 1, delivered_platform_name: "Netflix", email: "one@example.com", password: "one-pass", unit_cost: 0 },
                     { id: 10, platform_id: 43, status: "available", inventory_not_expired: 1, delivered_platform_is_active: 1, delivered_platform_name: "Disney", email: "two@example.com", password: "two-pass", unit_cost: 0 },
-                ]];
+                ];
+                return [accounts.filter((account) => params.map(Number).includes(Number(account.id)))];
             }
             if (sql.includes("FROM platform_prices pp")) {
-                return [[
+                const prices = [
                     { id: 21, platform_price_id: 21, platform_id: 42, platform_name: "Netflix", platform_slug: "netflix", duration_id: 1, duration_name: "Mensual", days: 30, price: 10000, currency: "COP", is_active: 1 },
                     { id: 38, platform_price_id: 38, platform_id: 43, platform_name: "Disney", platform_slug: "disney", duration_id: 1, duration_name: "Mensual", days: 30, price: 15000, currency: "COP", is_active: 1 },
-                ]];
+                ];
+                return [prices.filter((price) => params.map(Number).includes(Number(price.id)))];
             }
             if (sql.includes("FROM provider_accounts reported_provider_account")) return [[]];
             if (sql.includes("FROM platform_fallbacks pf")) return [[]];
@@ -91,7 +105,7 @@ function fakeConnection({ failSecondAccountUpdate = false } = {}) {
             throw new Error(`Unexpected query: ${sql}`);
         },
     };
-    return { connection, queries };
+    return { connection, queries, events };
 }
 
 test("normaliza lote, rechaza cuentas duplicadas y limita a diez artículos", () => {
@@ -155,6 +169,59 @@ test("revierte el pedido completo si falla una escritura de un artículo del lot
         assert.equal(connection.committed, false);
         assert.equal(connection.rolledBack, true);
         assert.equal(connection.released, true);
+    } finally {
+        pool.getConnection = originalGetConnection;
+    }
+});
+
+test("confirma el resultado idempotente cifrado en la misma transacción antes del commit", async () => {
+    const originalGetConnection = pool.getConnection;
+    const { connection, queries, events } = fakeConnection();
+    pool.getConnection = async () => connection;
+    const idempotency = {
+        actorUserId: 1,
+        key: "crm-sale:1234567890abcd",
+        type: "inventory_sale",
+        requestHash: "a".repeat(64),
+    };
+    try {
+        const result = await sellAccountsFromInventory({
+            adminUserId: 1,
+            userId: 57,
+            items: [{ accountId: 9, platformPriceId: 21 }],
+            idempotency,
+        });
+        assert.equal(result.ok, true);
+        assert.equal(connection.committed, true);
+        assert.ok(events.indexOf("idempotency-insert") < events.indexOf("idempotency-complete"));
+        assert.ok(events.indexOf("idempotency-complete") < events.indexOf("commit"));
+        const completion = queries.find(({ sql }) => sql.includes("UPDATE admin_operation_idempotency"));
+        assert.ok(Buffer.isBuffer(completion.params[0]));
+        assert.equal(completion.params[0].includes(Buffer.from("one-pass")), false);
+    } finally {
+        pool.getConnection = originalGetConnection;
+    }
+});
+
+test("revierte el débito y la venta si no puede guardar la respuesta idempotente", async () => {
+    const originalGetConnection = pool.getConnection;
+    const { connection, events } = fakeConnection({ failIdempotencyComplete: true });
+    pool.getConnection = async () => connection;
+    try {
+        await assert.rejects(sellAccountsFromInventory({
+            adminUserId: 1,
+            userId: 57,
+            items: [{ accountId: 9, platformPriceId: 21 }],
+            idempotency: {
+                actorUserId: 1,
+                key: "crm-sale:1234567890abcd",
+                type: "inventory_sale",
+                requestHash: "a".repeat(64),
+            },
+        }), /simulated idempotency result write failure/);
+        assert.equal(connection.committed, false);
+        assert.equal(connection.rolledBack, true);
+        assert.ok(events.indexOf("idempotency-complete") < events.indexOf("rollback"));
     } finally {
         pool.getConnection = originalGetConnection;
     }

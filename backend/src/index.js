@@ -67,7 +67,13 @@ const adminRechargeBonusRoutes = require("./routes/admin.rechargeBonus");
 const referralsRoutes = require("./routes/referrals");
 const notifaceRoutes = require("./routes/notiface");
 const telegramStockRoutes = require("./routes/telegramStock");
-const { initBot } = require("./services/telegramBot");
+const {
+    initBot,
+    dispatchTelegramWebhookUpdate,
+    getTelegramWebhookSecret,
+    isTelegramWebhookEnabled,
+} = require("./services/telegramBot");
+const { isTelegramWebhookSecretValid } = require("./services/telegramWebhook");
 const pool = require("./db");
 const { runMigrations } = require("./migrations/runner");
 const { cleanupExpiredCredentialLinks } = require("./utils/tokens");
@@ -285,6 +291,30 @@ app.use(express.urlencoded({
     parameterLimit: 200,
     depth: 5,
 }));
+
+app.post("/api/telegram/webhook", async (req, res) => {
+    if (!isTelegramWebhookEnabled()) return res.sendStatus(404);
+
+    const receivedSecret = req.get("x-telegram-bot-api-secret-token");
+    if (!isTelegramWebhookSecretValid(getTelegramWebhookSecret(), receivedSecret)) {
+        return res.sendStatus(401);
+    }
+
+    const updateId = Number(req.body?.update_id);
+    if (!Number.isSafeInteger(updateId) || updateId < 0) {
+        return res.sendStatus(400);
+    }
+
+    try {
+        await dispatchTelegramWebhookUpdate(req.body);
+        return res.sendStatus(200);
+    } catch (error) {
+        logger.error("telegram_webhook_update_failed", {
+            code: String(error?.code || "TELEGRAM_WEBHOOK_UPDATE_FAILED"),
+        });
+        return res.sendStatus(500);
+    }
+});
 
 // ✅ Sanitización de inputs (trim + anti prototype pollution)
 app.use(sanitize);

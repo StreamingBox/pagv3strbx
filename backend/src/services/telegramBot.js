@@ -23,6 +23,7 @@ const FormData = require("form-data");
 const { EventEmitter } = require("events");
 const pool = require("../db");
 const logger = require("../utils/logger");
+const { createTelegramUpdateDispatcher, deriveTelegramWebhookSecret } = require("./telegramWebhook");
 const {
     BOGOTA_TODAY_SQL,
     BOGOTA_UTC_OFFSET,
@@ -49,7 +50,10 @@ const {
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const BOT_ENABLED = String(process.env.TELEGRAM_BOT_ENABLED || "true").toLowerCase() !== "false";
-const BOT_POLLING_ENABLED = String(process.env.TELEGRAM_BOT_POLLING || "true").toLowerCase() !== "false";
+const pollingDisabled = String(process.env.TELEGRAM_BOT_POLLING || "true").toLowerCase() === "false";
+const BOT_TRANSPORT = String(process.env.TELEGRAM_BOT_TRANSPORT || (
+    pollingDisabled ? "disabled" : process.env.NODE_ENV === "production" ? "webhook" : "polling"
+)).toLowerCase();
 const RAW_IDS = process.env.TELEGRAM_CHAT_IDS || "";
 // Conjunto de chat IDs autorizados (números)
 const AUTHORIZED = new Set(
@@ -111,6 +115,14 @@ class TelegramBotClient extends EventEmitter {
 
     setMyCommands(commands) {
         return this.request("setMyCommands", { commands });
+    }
+
+    setWebhook(url, options = {}) {
+        return this.request("setWebhook", { url, ...options });
+    }
+
+    deleteWebhook(options = {}) {
+        return this.request("deleteWebhook", options);
     }
 
     sendMessage(chatId, text, options = {}) {
@@ -1377,6 +1389,21 @@ function clearSupportReplySession(chatId) {
     supportReplySessions.delete(Number(chatId));
 }
 
+const dispatchTelegramWebhookUpdate = createTelegramUpdateDispatcher(async (update) => {
+    if (!bot || !BOT_ENABLED || BOT_TRANSPORT !== "webhook") {
+        throw new Error("Telegram webhook is not enabled.");
+    }
+    await bot.dispatchUpdate(update);
+});
+
+function getTelegramWebhookSecret() {
+    return deriveTelegramWebhookSecret(TOKEN);
+}
+
+function isTelegramWebhookEnabled() {
+    return BOT_ENABLED && BOT_TRANSPORT === "webhook" && Boolean(TOKEN);
+}
+
 function basePublicUrl() {
     return String(process.env.PUBLIC_BASE_URL || "https://strbx.com.co").replace(/\/+$/, "");
 }
@@ -1745,10 +1772,39 @@ function initBot() {
         return;
     }
 
+    if (!["polling", "webhook"].includes(BOT_TRANSPORT)) {
+        console.warn(`[TelegramBot] Transporte deshabilitado o invalido: ${BOT_TRANSPORT}.`);
+        return;
+    }
+
     try {
-        bot = new TelegramBotClient(TOKEN, { polling: BOT_POLLING_ENABLED });
+        bot = new TelegramBotClient(TOKEN, { polling: false });
         setupCommands();
-        logger.info("telegram_bot_started", { polling: BOT_POLLING_ENABLED });
+        if (BOT_TRANSPORT === "webhook") {
+            const webhookUrl = `${basePublicUrl()}/api/telegram/webhook`;
+            bot.setWebhook(webhookUrl, {
+                secret_token: getTelegramWebhookSecret(),
+                allowed_updates: ["message", "callback_query"],
+                drop_pending_updates: false,
+            }).then(() => {
+                logger.info("telegram_webhook_configured", { transport: BOT_TRANSPORT });
+            }).catch((error) => {
+                logger.error("telegram_webhook_setup_failed", {
+                    status: Number(error?.status || error?.response?.status || 0),
+                    code: String(error?.code || "TELEGRAM_WEBHOOK_SETUP_FAILED"),
+                });
+            });
+        } else {
+            bot.deleteWebhook({ drop_pending_updates: false }).then(() => {
+                bot.startPolling();
+            }).catch((error) => {
+                logger.error("telegram_polling_setup_failed", {
+                    status: Number(error?.status || error?.response?.status || 0),
+                    code: String(error?.code || "TELEGRAM_POLLING_SETUP_FAILED"),
+                });
+            });
+        }
+        logger.info("telegram_bot_started", { transport: BOT_TRANSPORT });
     } catch (e) {
         console.error("[TelegramBot] Error al iniciar:", e?.message);
     }
@@ -1769,6 +1825,9 @@ module.exports = {
     notifySupportTicketAutoNoStock,
     notifySupportTicketAutoReplaced,
     notifyMonthlyPurchaseEnforcement,
+    dispatchTelegramWebhookUpdate,
+    getTelegramWebhookSecret,
+    isTelegramWebhookEnabled,
     __testing: {
         isConfiguredAdmin,
         assertSaleNotificationDelivered,

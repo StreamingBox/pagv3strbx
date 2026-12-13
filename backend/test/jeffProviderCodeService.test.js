@@ -97,6 +97,19 @@ test("prefers the code after the Netflix instruction over date digits", () => {
     assert.equal(extractJeffProviderCode(html), "4497");
 });
 
+test("reads the direct temporary code page returned by the provider inbox", () => {
+    const html = `
+        <main>
+            <h1>Zona de Emails</h1>
+            <p>Copiar el código y pégalo donde te lo pida la plataforma.</p>
+            <section><span>Código</span><strong>5 6 0 1</strong></section>
+        </main>
+    `;
+
+    assert.equal(jeffProviderTest.extractJeffTemporaryCode(html), "5601");
+    assert.equal(jeffProviderTest.extractJeffTemporaryCode("<p>Fecha: 12/12/2026. Código 5601</p>"), "");
+});
+
 test("encuentra el correo temporal de Jeff y valida el enlace Obtener código de Netflix", () => {
     const html = `
         <article class="email-card">
@@ -446,6 +459,63 @@ test("Jeff abre el correo temporal, pulsa Obtener código y devuelve cuatro díg
             source: "jeff_provider",
         });
         assert.equal(calls.length, 7);
+    } finally {
+        axios.request = originalRequest;
+    }
+});
+
+test("Jeff acepta el código temporal directo en la bandeja nueva sin abrir un mensaje", async () => {
+    const originalRequest = axios.request;
+    const calls = [];
+
+    axios.request = async (options) => {
+        calls.push(options);
+        if (options.method === "GET" && options.url.endsWith("/app-login")) {
+            return {
+                status: 200,
+                headers: { "set-cookie": ["session=direct-code-session; Path=/; HttpOnly"] },
+                data: `<form action="/login" method="post"><input name="phone" /><input name="password" type="password" /></form>`,
+            };
+        }
+        if (options.method === "POST" && options.url.endsWith("/login")) {
+            return { status: 302, headers: { location: "/v1/user-panel/inbox" }, data: "" };
+        }
+        if (options.method === "GET" && options.url.endsWith("/user-panel/inbox")) {
+            return { status: 200, headers: {}, data: `<form action="/v1/user-panel/inbox" method="get"><input name="email" /></form>` };
+        }
+        if (options.method === "GET" && options.url.includes("email=cliente%40ejemplo.com")) {
+            return {
+                status: 200,
+                headers: {},
+                data: `<main><h1>Zona de Emails</h1><p>Copiar el código y pégalo donde te lo pida la plataforma.</p><section><span>Código</span><strong>5 6 0 1</strong></section></main>`,
+            };
+        }
+        throw new Error(`Unexpected request: ${options.method} ${options.url}`);
+    };
+
+    try {
+        const result = await fetchCodeFromJeffProvider({
+            email: "cliente@ejemplo.com",
+            action: "temporary",
+            config: {
+                enabled: true,
+                slug: "netflix",
+                baseUrl: "https://proveedores-jeff.store/v1",
+                username: "provider-user",
+                password: "provider-pass",
+                timeoutMs: 5000,
+                loginPath: "/app-login",
+                inboxPath: "/user-panel/inbox",
+            },
+        });
+
+        assert.deepEqual(result, {
+            ok: true,
+            type: "code",
+            code: "5601",
+            source: "jeff_provider",
+        });
+        assert.equal(calls.length, 5);
     } finally {
         axios.request = originalRequest;
     }

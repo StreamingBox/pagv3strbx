@@ -305,8 +305,10 @@ function findJeffTemporaryMessageLinks(html, currentUrl) {
 function extractJeffTemporaryCode(html) {
     const $ = cheerio.load(String(html || ""));
     const text = safeText($("body").text() || $.text());
-    if (!/(acceso\s+temporal|ver\s+netflix\s+en\s+tu\s+dispositivo|dispositivo\s+solicitante)/i.test(text)) return "";
-    const code = extractJeffProviderCode(String(html || ""));
+    const isTemporaryCodePage = /(acceso\s+temporal|ver\s+netflix\s+en\s+tu\s+dispositivo|dispositivo\s+solicitante)/i.test(text);
+    const isDirectProviderCodePage = /(?:copia|copiar)\s+(?:el\s+)?c[oó]digo\s+y\s+p[eé]galo\s+donde\s+te\s+lo\s+pida\s+la\s+plataforma/i.test(text);
+    if (!isTemporaryCodePage && !isDirectProviderCodePage) return "";
+    const code = extractJeffProviderCode(String(html || ""), { expectedLength: 4 });
     return /^\d{4}$/.test(code) ? code : "";
 }
 
@@ -504,6 +506,9 @@ async function fetchCodeFromJeffProvider({ email, config, action = "code" }) {
 
         const normalizedAction = String(action || "code").trim().toLowerCase();
         if (normalizedAction === "temporary") {
+            const directCode = extractJeffTemporaryCode(result.response.data);
+            if (directCode) return { ok: true, type: "code", code: directCode, source: "jeff_provider" };
+
             const resultUrl = result.url || inbox.url || inboxUrl;
             const directAction = extractJeffTemporaryAction(result.response.data, resultUrl);
             const messageLinks = directAction ? [] : findJeffTemporaryMessageLinks(result.response.data, resultUrl);

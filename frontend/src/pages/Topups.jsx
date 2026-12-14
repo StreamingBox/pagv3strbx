@@ -668,7 +668,7 @@ export default function Topups() {
                                                             lineHeight: 1.5,
                                                         }}
                                                     >
-                                                        El registro inmediato solo aplica para pagos enviados por <b>llaves Bre-B</b>. Asegúrate de registrar correctamente el monto y el nombre del girador.
+                                                        Si envías de Nequi a Nequi por llave, tu pago requiere validación y aprobación manual. Para solicitar validación automática, usa el QR o envía desde otra entidad que no sea Nequi.
                                                     </div>
                                                 </>
                                             ) : isBinance ? (
@@ -761,6 +761,24 @@ export default function Topups() {
                                             }}
                                         >
                                             <div style={{ fontSize: 19, fontWeight: 900 }}>Datos para transferir</div>
+                                            {isBreb && selectedMethod.accountType === "llave" ? (
+                                                <div
+                                                    role="note"
+                                                    aria-label="Aviso para pagos desde Nequi"
+                                                    style={{
+                                                        borderRadius: 14,
+                                                        border: "1px solid rgba(245,158,11,.5)",
+                                                        background: "rgba(245,158,11,.12)",
+                                                        color: "#fcd34d",
+                                                        padding: 14,
+                                                        fontSize: 13,
+                                                        lineHeight: 1.55,
+                                                    }}
+                                                >
+                                                    <strong style={{ display: "block", marginBottom: 4 }}>Importante si vas a pagar desde Nequi</strong>
+                                                    Si vas a girar desde Nequi, envía directamente por el QR. Desde otro banco sí puedes enviar a la llave. Si envías de Nequi a Nequi por llave, espera la validación y aprobación manual de tu pago. Para solicitar validación automática, paga por QR o desde una entidad distinta de Nequi.
+                                                </div>
+                                            ) : null}
                                             {selectedMethod.qrImageUrl ? (
                                                 <div
                                                     style={{

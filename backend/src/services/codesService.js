@@ -21,6 +21,7 @@ const {
     normalizeCodeProvider,
 } = require("../config/jeffProvider");
 const { fetchCodeFromJeffProvider } = require("./jeffProviderCodeService");
+const { deliveryReview } = require("./deliveryReview");
 const { getStoretoolsProviderConfigForProvider } = require("../config/storetoolsProvider");
 const { fetchCodeFromStoretoolsProvider } = require("./storetoolsProviderCodeService");
 const { getLiveonixProviderConfigForProvider } = require("../config/liveonixProvider");
@@ -342,6 +343,9 @@ async function requestCodeForOrder({ orderNumber, platformSlug, user, action = "
             meta: { sub, plat, fingerprint, soldAccountEmail },
         };
     }
+
+    const hold = await deliveryReview(orderNumber, sub.platformAccountId, requestedSlug, normalizedAction);
+    if (hold) return { ...hold, meta: { sub, plat, fingerprint, soldAccountEmail } };
 
     if (requestedSlug === "disney" && normalizedAction !== "code") {
         return {

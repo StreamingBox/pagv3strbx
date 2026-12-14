@@ -66,9 +66,14 @@ router.get("/wallet/transactions", requireAuth, async (req, res) => {
             return res.status(401).json({ message: "No autorizado." });
         }
         const { page = 1, limit = 10, type } = req.query;
-        const pageNum = Math.max(parseInt(page, 10) || 1, 1);
-        const limitNum = Math.max(parseInt(limit, 10) || 10, 1);
+        const pageNum = Number(page);
+        const limitNum = Math.min(Number(limit), 100);
         const offset = (pageNum - 1) * limitNum;
+        if (!Number.isSafeInteger(pageNum) || pageNum < 1 ||
+            !Number.isSafeInteger(limitNum) || limitNum < 1 || !Number.isSafeInteger(offset) ||
+            (type !== undefined && typeof type !== "string")) {
+            return res.status(400).json({ message: "Filtros de movimientos no válidos." });
+        }
 
         const [wRows] = await pool.query("SELECT id FROM wallets WHERE user_id = ? LIMIT 1", [userId]);
         if (!wRows.length) {
@@ -87,14 +92,13 @@ router.get("/wallet/transactions", requireAuth, async (req, res) => {
         const [countRows] = await pool.query(`SELECT COUNT(*) as total FROM wallet_transactions ${whereClause}`, queryParams);
         const total = countRows[0].total;
 
-        // Limites y offset no van en parámetros preparados por limitaciones de mysql2, pero están saneados
         const [rows] = await pool.query(
             `SELECT id, type, amount, balance_after, reference_type, reference_id, note, created_at
              FROM wallet_transactions 
              ${whereClause} 
              ORDER BY created_at DESC, id DESC
-             LIMIT ${limitNum} OFFSET ${offset}`,
-            queryParams
+             LIMIT ? OFFSET ?`,
+            [...queryParams, limitNum, offset]
         );
 
         return res.json({

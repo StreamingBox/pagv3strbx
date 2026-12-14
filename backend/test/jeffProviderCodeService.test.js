@@ -374,7 +374,7 @@ test("logs in, keeps the session cookie, searches by email and returns the provi
     }
 });
 
-test("Jeff abre el correo temporal, pulsa Obtener código y devuelve cuatro dígitos", async () => {
+test("Jeff prioriza el correo y Obtener código sobre dígitos obsoletos del resultado de búsqueda", async () => {
     const originalRequest = axios.request;
     const calls = [];
 
@@ -406,6 +406,7 @@ test("Jeff abre el correo temporal, pulsa Obtener código y devuelve cuatro díg
                 data: `
                     <article class="email-card">
                         <div>Asunto: Tu código de acceso temporal de Netflix</div>
+                        <div class="snippet">Copiar el código y pégalo donde te lo pida la plataforma: 8237</div>
                         <a href="/v1/user-panel/email/123" aria-label="Ver correo"><span class="icon-eye"></span></a>
                     </article>
                 `,

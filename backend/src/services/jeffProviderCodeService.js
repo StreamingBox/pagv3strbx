@@ -506,15 +506,15 @@ async function fetchCodeFromJeffProvider({ email, config, action = "code" }) {
 
         const normalizedAction = String(action || "code").trim().toLowerCase();
         if (normalizedAction === "temporary") {
-            const directCode = extractJeffTemporaryCode(result.response.data);
-            if (directCode) return { ok: true, type: "code", code: directCode, source: "jeff_provider" };
-
             const resultUrl = result.url || inbox.url || inboxUrl;
             const directAction = extractJeffTemporaryAction(result.response.data, resultUrl);
             const messageLinks = directAction ? [] : findJeffTemporaryMessageLinks(result.response.data, resultUrl);
             const candidates = directAction ? [{ method: "GET", url: directAction.url }] : messageLinks;
 
             if (!candidates.length) {
+                // The new provider inbox can itself render the final code page.
+                const directCode = extractJeffTemporaryCode(result.response.data);
+                if (directCode) return { ok: true, type: "code", code: directCode, source: "jeff_provider" };
                 return providerError("provider_code_not_found", "No se encontró el correo temporal reciente para ese correo.");
             }
 

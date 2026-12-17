@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { provisionSportTvDs, isSportTvDs } = require("../src/services/sportTvDsProvisioning.service");
+const { provisionSportTvDs, finishSportTvDsProvisions, isSportTvDs } = require("../src/services/sportTvDsProvisioning.service");
 const { buildDeliveryMessage } = require("../src/utils/deliveryMessage");
 
 function setup() {
@@ -11,13 +11,17 @@ function setup() {
             if (rows.has(ref)) throw Object.assign(new Error(), { code: "ER_DUP_ENTRY" });
             rows.set(ref, { status: "pending" });
         } else if (sql.startsWith("SELECT")) return [[rows.get(ref)]];
+        else if (sql.includes("status='consumed'")) {
+            for (const key of args) rows.set(key, { status: "consumed" });
+        }
         else if (sql.includes("status='ready'")) {
             Object.assign(rows.get(ref), { status: "ready", result_cipher: args[0], result_iv: args[1], result_tag: args[2] });
         } else if (sql.includes("status='review'")) rows.get(ref).status = "review";
         return [{}];
     } };
     const conn = { async query(sql) {
-        return [sql.startsWith("INSERT") ? { insertId: 42 } : { affectedRows: 1 }];
+        assert.ok(sql.startsWith("INSERT INTO platform_accounts"), "checkout must not modify the separate journal");
+        return [{ insertId: 42 }];
     } };
     return { db, conn, rows };
 }
@@ -43,6 +47,8 @@ test("Sport TV DS provisions once and reuses a saved result after a rollback", a
         assert.equal(calls, 1);
         assert.deepEqual(first, second);
         assert.equal(rows.get(options.reference).result_cipher.includes(Buffer.from("test_password")), false);
+        await finishSportTvDsProvisions([options.reference], db);
+        assert.equal(rows.get(options.reference).status, "consumed");
     } finally {
         if (oldKey === undefined) delete process.env.SPORT_TV_DS_API_KEY; else process.env.SPORT_TV_DS_API_KEY = oldKey;
         if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret;

@@ -16,6 +16,7 @@ export function slugifyLogo(text) {
 const PLATFORM_LOGO_EXTENSION_OVERRIDES = Object.freeze({
     "max": "svg",
     "hbo-max-standar-cuenta-completa": "svg",
+    "sport-tv-ds": "svg",
 });
 
 function getPlatformLogoExtension(slug) {

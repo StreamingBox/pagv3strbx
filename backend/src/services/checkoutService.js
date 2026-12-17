@@ -25,7 +25,7 @@ const {
 const { eventLinkSnapshot, isEventLinkPlan } = require("../utils/eventLinks");
 const { isUniversalPlusProduct } = require("../utils/productDeliveryProfile");
 const { assertUserCanPurchasePlatforms } = require("./userPlatformRestrictions.service");
-const { isSportTvDs, provisionSportTvDs } = require("./sportTvDsProvisioning.service");
+const { isSportTvDs, provisionSportTvDs, finishSportTvDsProvisions } = require("./sportTvDsProvisioning.service");
 
 function allocateComboPrices(comboPrice, comboItems) {
     const price = Number(comboPrice || 0);
@@ -359,11 +359,13 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
         );
         const orderId = ordIns.insertId;
         const results = [];
+        const sportProvisionReferences = [];
         let automaticProfitToAdd = 0;
 
         for (const [entryIndex, entry] of purchaseEntries.entries()) {
             const plan = entry.plan;
             const sportTvDs = isSportTvDs(plan.platform_slug);
+            const sportReference = sportTvDs ? `checkout:${reservation?.id}:${entryIndex}` : null;
             if (sportTvDs && !reservation?.id) {
                 const err = new Error("Esta compra requiere una clave de idempotencia. Actualiza el carrito.");
                 err.status = 400;
@@ -381,7 +383,7 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
             const needsAccount = requiresInventoryAccount(plan);
             const resolvedAccount = sportTvDs
                 ? { account: await provisionSportTvDs(conn, {
-                    reference: `checkout:${reservation.id}:${entryIndex}`,
+                    reference: sportReference,
                     platformId: plan.platform_id, platformName: plan.platform_name, days: Number(plan.days),
                 }), deliveredPlatformId: plan.platform_id }
                 : needsAccount
@@ -390,6 +392,7 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
                     requireProviderExpiry: universalPlus,
                 })
                 : null;
+            if (sportTvDs) sportProvisionReferences.push(sportReference);
 
             if (needsAccount && !resolvedAccount?.account) {
                 const err = new Error(universalPlus
@@ -565,6 +568,11 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
         });
 
         await conn.commit();
+        if (sportProvisionReferences.length) {
+            await finishSportTvDsProvisions(sportProvisionReferences).catch(() => {
+                console.error("[sport-tv-ds] No se pudo limpiar el registro cifrado del pedido.");
+            });
+        }
         schedulePlatformStockAlertCheck();
 
         const [wAfter] = await pool.query(

@@ -108,11 +108,17 @@ async function provisionSportTvDs(conn, { reference, platformId, platformName, d
         // Database errors can contain the interpolated SQL, including credentials.
         throw unavailable();
     }
-    const [consumed] = await conn.query(`UPDATE sport_tv_ds_provisions SET status='consumed',
-        result_cipher=NULL, result_iv=NULL, result_tag=NULL WHERE provision_key=? AND status='ready'`, [reference]);
-    if (consumed.affectedRows !== 1) throw unavailable();
     return { id: account.insertId, email: access.username, password: access.password, access_url: ACCESS_URL,
         expires_at: toSqlDateTime(new Date(access.expiresAt)), delivered_platform_name: platformName };
 }
 
-module.exports = { isSportTvDs, isSportTvDsConfigured, provisionSportTvDs, ACCESS_URL, __test: { encrypt, decrypt } };
+async function finishSportTvDsProvisions(references, db = journal()) {
+    if (!references.length) return;
+    // The checkout snapshot predates journal writes on the separate connection.
+    // Clear encrypted results only after the order and idempotency record commit.
+    await db.query(`UPDATE sport_tv_ds_provisions SET status='consumed', result_cipher=NULL,
+        result_iv=NULL, result_tag=NULL WHERE status='ready' AND provision_key IN (${references.map(() => "?").join(",")})`, references);
+}
+
+module.exports = { isSportTvDs, isSportTvDsConfigured, provisionSportTvDs, finishSportTvDsProvisions,
+    ACCESS_URL, __test: { encrypt, decrypt } };

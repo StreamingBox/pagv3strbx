@@ -950,6 +950,28 @@
     color: var(--accent);
 }
 
+.sport-tv-ds-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 0 0;
+}
+
+.sport-tv-ds-brand img {
+    width: 100px;
+    height: 48px;
+    object-fit: contain;
+    padding: 6px;
+    border-radius: 6px;
+    background: #141c2b;
+    filter: grayscale(1);
+}
+
+.sport-tv-ds-brand figcaption {
+    color: var(--muted);
+    font-size: 11px;
+}
+
 .product-detail-notice {
     margin: 10px 22px 0;
     padding: 12px 14px;

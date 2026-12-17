@@ -525,6 +525,17 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                             <ul>
                                 {selectedDetails.map((line, index) => <li key={`${line}-${index}`}><ProductDetailLine>{line}</ProductDetailLine></li>)}
                             </ul>
+                            {selectedItem.platformSlug === "sport-tv-ds" && (
+                                <figure className="sport-tv-ds-brand">
+                                    <img src="/platform-logos/win-sports-brand.svg" alt="Win Sports" />
+                                    <figcaption>
+                                        <a href="https://commons.wikimedia.org/wiki/File:Win_Sports_nuevo_logo.svg" target="_blank" rel="noreferrer">Win Sports</a>
+                                        {" · "}
+                                        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+                                        {" · escala de grises"}
+                                    </figcaption>
+                                </figure>
+                            )}
                         </div>
 
                         <div className="product-detail-notice">

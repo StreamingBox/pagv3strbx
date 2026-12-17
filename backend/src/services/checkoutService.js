@@ -25,6 +25,7 @@ const {
 const { eventLinkSnapshot, isEventLinkPlan } = require("../utils/eventLinks");
 const { isUniversalPlusProduct } = require("../utils/productDeliveryProfile");
 const { assertUserCanPurchasePlatforms } = require("./userPlatformRestrictions.service");
+const { isSportTvDs, provisionSportTvDs } = require("./sportTvDsProvisioning.service");
 
 function allocateComboPrices(comboPrice, comboItems) {
     const price = Number(comboPrice || 0);
@@ -360,8 +361,14 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
         const results = [];
         let automaticProfitToAdd = 0;
 
-        for (const entry of purchaseEntries) {
+        for (const [entryIndex, entry] of purchaseEntries.entries()) {
             const plan = entry.plan;
+            const sportTvDs = isSportTvDs(plan.platform_slug);
+            if (sportTvDs && !reservation?.id) {
+                const err = new Error("Esta compra requiere una clave de idempotencia. Actualiza el carrito.");
+                err.status = 400;
+                throw err;
+            }
             const eventLink = isEventLinkPlan(plan)
                 ? await findLiveEventLink(conn, plan.platform_id)
                 : null;
@@ -372,7 +379,12 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
             }
             const universalPlus = isUniversalPlusProduct({ platformName: plan.platform_name, platformSlug: plan.platform_slug });
             const needsAccount = requiresInventoryAccount(plan);
-            const resolvedAccount = needsAccount
+            const resolvedAccount = sportTvDs
+                ? { account: await provisionSportTvDs(conn, {
+                    reference: `checkout:${reservation.id}:${entryIndex}`,
+                    platformId: plan.platform_id, platformName: plan.platform_name, days: Number(plan.days),
+                }), deliveredPlatformId: plan.platform_id }
+                : needsAccount
                 ? await findAvailableAccountForPlatform(conn, plan.platform_id, {
                     prioritizeSale: true,
                     requireProviderExpiry: universalPlus,
@@ -393,6 +405,7 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
             // The account keeps a technical timestamp only for stock availability.
             const defaultExpiresAt = eventLink?.expiresAt || addDaysBogotaDateOnly(Number(plan.days));
             let expiresAt = defaultExpiresAt;
+            if (sportTvDs) expiresAt = formatDateOnlyBogota(account.expires_at);
             if (universalPlus) {
                 const supplierExpiry = formatDateOnlyBogota(account?.expires_at);
                 if (supplierExpiry === "-") {
@@ -435,7 +448,7 @@ async function checkoutService({ userId, items, combos, recordProfit, profitAmou
                     `UPDATE platform_accounts
                      SET status='assigned', assigned_to_user_id=?, assigned_at=NOW(), expires_at=?
                      WHERE id=?`,
-                    [userId, expiresAtSql, account.id]
+                    [userId, sportTvDs ? account.expires_at : expiresAtSql, account.id]
                 );
             }
 

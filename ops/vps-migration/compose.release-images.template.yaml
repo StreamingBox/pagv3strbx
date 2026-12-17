@@ -3,6 +3,13 @@ services:
     image: pagev3-migration-api:${PAGEV3_RELEASE_SHA:?Set PAGEV3_RELEASE_SHA}
     build:
       context: ${PAGEV3_RELEASE_ROOT:?Set PAGEV3_RELEASE_ROOT}/releases/${PAGEV3_RELEASE_SHA:?Set PAGEV3_RELEASE_SHA}
+    volumes:
+      - type: bind
+        source: ${PAGEV3_RELEASE_ROOT:?Set PAGEV3_RELEASE_ROOT}/secrets/sport-tv-ds-key
+        target: /run/secrets/sport-tv-ds-key
+        read_only: true
+        bind:
+          create_host_path: false
   web:
     image: pagev3-migration-web:${PAGEV3_RELEASE_SHA:?Set PAGEV3_RELEASE_SHA}
     build:

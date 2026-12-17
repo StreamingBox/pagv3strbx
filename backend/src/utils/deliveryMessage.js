@@ -10,6 +10,17 @@ const {
 } = require("./productDeliveryProfile");
 const { formatBogotaDateTime, isEventLinkPlan } = require("./eventLinks");
 const { YOUTUBE_CHANNEL_ACCESS_CONDITIONS } = require("./youtubeMusic");
+const { isSportTvDs, ACCESS_URL: SPORT_TV_DS_URL } = require("../services/sportTvDsProvisioning.service");
+
+function sportTvDsCredentials(account, expiresAt) {
+    return [
+        `Usuario: ${account?.email || "-"}`,
+        `Contraseña: ${account?.password || "-"}`,
+        `URL: ${SPORT_TV_DS_URL}`,
+        `Expira: ${formatDateOnlyBogota(expiresAt)}`,
+        "Regla de uso: 1 pantalla = 1 dispositivo.",
+    ].join("\n");
+}
 
 function appendYouTubeChannelInstructions(lines) {
     lines.push("📖 PASO A PASO PARA INGRESAR A YOUTUBE");
@@ -245,6 +256,11 @@ function buildAccountDeliveryMessage({
     lines.push("");
     lines.push(`🆔 ID: ${subscriptionId || "-"} | 🖥️ ${platformName || "Producto"}`);
 
+    if (isSportTvDs(platformSlug)) {
+        lines.push(sportTvDsCredentials(safeAccount, expiresAt));
+        return lines.join("\n").trim();
+    }
+
     if (isDisneyCodeTvProduct({ platformName, platformSlug })) {
         lines.push(buildDisneyCodeTvCredentialsMessage(safeAccount, expiresAt));
         lines.push("");
@@ -403,6 +419,13 @@ function buildDeliveryMessage({ orderCode, results, baseUrl }) {
             url: result?.event_link_url,
             endsAt: result?.event_link_ends_at,
         };
+
+        if (isSportTvDs(result?.purchasedPlatformSlug || plan.platform_slug)) {
+            lines.push(`ID: ${result?.subscriptionId || "-"} | ${platformName}`);
+            lines.push(sportTvDsCredentials(account, result?.expiresAt));
+            lines.push("");
+            continue;
+        }
 
         if (isEventLinkResult(result)) {
             lines.push(`🆔 ID: ${result?.subscriptionId || "-"} | 🖥️ ${platformName}`);

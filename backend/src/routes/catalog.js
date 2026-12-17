@@ -6,6 +6,7 @@ const { normalizeCurrency, currencyAliases } = require("../utils/currency");
 const { getSalesChannel, isLiteChannel } = require("../utils/salesChannel");
 const { BOGOTA_TODAY_SQL, bogotaDateSql } = require("../utils/date");
 const { getRestrictedPlatformIds } = require("../services/userPlatformRestrictions.service");
+const { isSportTvDs, isSportTvDsConfigured } = require("../services/sportTvDsProvisioning.service");
 
 const router = express.Router();
 
@@ -154,6 +155,9 @@ router.get("/catalog", requireAuth, async (req, res) => {
 
     const restrictedPlatformIds = await getRestrictedPlatformIds(pool, userId);
     const visibleRows = rows.map((row) => {
+      if (isSportTvDs(row.platformSlug) && !isSportTvDsConfigured()) {
+        return { ...row, stock: 0, directStock: 0, fallbackStock: 0, purchaseBlocked: true };
+      }
       if (!restrictedPlatformIds.has(Number(row.platformId))) {
         return { ...row, purchaseBlocked: false };
       }

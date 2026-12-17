@@ -59,6 +59,7 @@ const PLATFORM_COLORS = {
     office: { bg: "#000000", accent: "#D83B01" },
     paramount: { bg: "#000000", accent: "#fff" },
     apple: { bg: "#000000", accent: "#fff" },
+    sporttvds: { bg: "#000000", accent: "#fff" },
     sportv: { bg: "#000000", accent: "#0da6f2" },
     default: { bg: "#000000", accent: "#0da6f2" },
 };

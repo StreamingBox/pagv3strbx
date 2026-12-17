@@ -184,12 +184,13 @@ router.get("/s/:token", shareJsonCredentialLimiter, async (req, res) => {
 
     const exp = formatStoredDateOnly(r.expires_at);
     const remaining = daysRemainingStoredDateOnly(r.expires_at);
-    const isEmailMode = r.platform_type === "correo";
+    const isSportTvDs = String(r.platform_slug || "").toLowerCase() === "sport-tv-ds";
+    const isEmailMode = r.platform_type === "correo" && !isSportTvDs;
     const isChatGPTPersonal = isChatGPTPersonalProduct({
       platformName: r.platform_name,
       platformSlug: r.platform_slug,
     });
-    const isIptv = isIptvProduct({
+    const isIptv = isSportTvDs || isIptvProduct({
       platformName: r.platform_name,
       platformSlug: r.platform_slug,
     });

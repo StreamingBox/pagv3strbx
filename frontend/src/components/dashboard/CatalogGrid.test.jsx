@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CatalogGrid from "./CatalogGrid.jsx";
 
@@ -74,6 +74,14 @@ describe("CatalogGrid Gemini promotion", () => {
     afterEach(() => {
         cleanup();
         vi.useRealTimers();
+    });
+
+    it("renders product details outside the scrolling catalog", () => {
+        const { container } = renderCatalog([product({ productDetails: "Detalle de prueba" })]);
+        fireEvent.click(screen.getByRole("button", { name: "Ver características" }));
+        const dialog = screen.getByRole("dialog");
+        expect(document.body.contains(dialog)).toBe(true);
+        expect(container.contains(dialog)).toBe(false);
     });
 
     it("renders Gemini first, shows three days and preserves its add-to-cart action", () => {

@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Bell, Clock3, Flame, Info, ShoppingCart, Sparkles, TrendingDown, X } from "lucide-react";
 import { animate } from "animejs";
 import { getPlatformLogoCandidates } from "../../utils/platform.js";
@@ -479,6 +480,7 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                 );
             })}
         </div>
+        {typeof document !== "undefined" && createPortal(
         <AnimatePresence>
             {selectedItem ? (
                 <motion.div
@@ -551,7 +553,9 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                     </motion.section>
                 </motion.div>
             ) : null}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body
+        )}
         </>
     );
 }

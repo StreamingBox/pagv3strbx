@@ -54,10 +54,6 @@ function unavailable() {
     return error;
 }
 
-function readableUsername() {
-    return `go${String(crypto.randomInt(10000000)).padStart(7, "0")}`;
-}
-
 async function provisionSportTvDs(conn, { reference, platformId, platformName, days, db = journal(), fetchImpl = fetch }) {
     const key = apiKey();
     if (!key || !reference || days !== 30) throw unavailable();
@@ -73,25 +69,18 @@ async function provisionSportTvDs(conn, { reference, platformId, platformName, d
     let access;
     if (created) {
         try {
-            let username;
-            let response;
-            for (let attempt = 0; attempt < 5; attempt++) {
-                username = readableUsername();
-                response = await fetchImpl(ENDPOINT, {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-                    body: JSON.stringify({ username, durationDays: days, sessionLimit: 1 }),
-                    signal: AbortSignal.timeout(12000),
-                    redirect: "error",
-                });
-                // Only a confirmed duplicate is safe to retry; timeouts may have created a user.
-                if (response.status !== 409) break;
-                await response.body?.cancel();
-            }
+            const response = await fetchImpl(ENDPOINT, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ durationDays: days, sessionLimit: 1 }),
+                signal: AbortSignal.timeout(12000),
+                redirect: "error",
+            });
             if (response.status !== 201) throw unavailable();
             const data = await response.json();
-            if (data.username !== username
-                || typeof data.password !== "string" || !data.password || data.password.length > 100
+            if (typeof data.username !== "string" || !/^[A-Z]{2,6}\d{3}$/.test(data.username)
+                || typeof data.password !== "string" || !/^\d{4}$/.test(data.password)
+                || data.role !== "user"
                 || data.sessionLimit !== 1 || data.durationDays !== days
                 || !Number.isFinite(Date.parse(data.expiresAt)) || Date.parse(data.expiresAt) <= Date.now()) throw unavailable();
             access = { username: data.username, password: data.password, expiresAt: data.expiresAt };

@@ -38,9 +38,8 @@ test("Sport TV DS provisions once and reuses a saved result after a rollback", a
             calls++;
             assert.equal(url, "https://sportvds.shop/api/integrations/users");
             const body = JSON.parse(options.body);
-            assert.match(body.username, /^go\d{7}$/);
-            assert.deepEqual(body, { username: body.username, durationDays: 30, sessionLimit: 1 });
-            return { status: 201, json: async () => ({ username: body.username, password: "test_password",
+            assert.deepEqual(body, { durationDays: 30, sessionLimit: 1 });
+            return { status: 201, json: async () => ({ username: "TV695", password: "0042", role: "user",
                 durationDays: 30, sessionLimit: 1, expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }) };
         };
         const options = { reference: "checkout:1:0", platformId: 1, platformName: "Sport TV DS", days: 30, db, fetchImpl };
@@ -48,7 +47,9 @@ test("Sport TV DS provisions once and reuses a saved result after a rollback", a
         const second = await provisionSportTvDs(conn, options);
         assert.equal(calls, 1);
         assert.deepEqual(first, second);
-        assert.equal(rows.get(options.reference).result_cipher.includes(Buffer.from("test_password")), false);
+        assert.equal(first.email, "TV695");
+        assert.equal(first.password, "0042");
+        assert.equal(rows.get(options.reference).result_cipher.includes(Buffer.from("0042")), false);
         await finishSportTvDsProvisions([options.reference], db);
         assert.equal(rows.get(options.reference).status, "consumed");
     } finally {
@@ -95,8 +96,8 @@ test("Sport TV DS hides credential-bearing database errors", async () => {
     try {
         const { db } = setup();
         const conn = { async query() { throw Object.assign(new Error("test_password"), { sql: "test_password" }); } };
-        const fetchImpl = async (_, options) => ({ status: 201, json: async () => ({ username: JSON.parse(options.body).username,
-            password: "test_password", durationDays: 30, sessionLimit: 1,
+        const fetchImpl = async () => ({ status: 201, json: async () => ({ username: "BOX404",
+            password: "0042", role: "user", durationDays: 30, sessionLimit: 1,
             expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }) });
         await assert.rejects(provisionSportTvDs(conn, { reference: "checkout:3:0", platformId: 1,
             platformName: "Sport TV DS", days: 30, db, fetchImpl }), error =>
@@ -107,25 +108,22 @@ test("Sport TV DS hides credential-bearing database errors", async () => {
     }
 });
 
-test("Sport TV DS retries only confirmed username collisions", async () => {
+test("Sport TV DS does not retry provider failures", async () => {
     const oldKey = process.env.SPORT_TV_DS_API_KEY;
     const oldSecret = process.env.JWT_ACCESS_SECRET;
     process.env.SPORT_TV_DS_API_KEY = "fake-test-key";
     process.env.JWT_ACCESS_SECRET = "x".repeat(40);
     try {
         const { db, conn } = setup();
-        const names = [];
+        let calls = 0;
         const fetchImpl = async (_, options) => {
-            const { username } = JSON.parse(options.body);
-            names.push(username);
-            if (names.length === 1) return { status: 409 };
-            return { status: 201, json: async () => ({ username, password: "test_password",
-                durationDays: 30, sessionLimit: 1, expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }) };
+            calls++;
+            assert.deepEqual(JSON.parse(options.body), { durationDays: 30, sessionLimit: 1 });
+            return { status: 409 };
         };
-        const account = await provisionSportTvDs(conn, { reference: "checkout:4:0", platformId: 1,
-            platformName: "Sport TV DS", days: 30, db, fetchImpl });
-        assert.equal(names.length, 2);
-        assert.equal(account.email, names[1]);
+        await assert.rejects(provisionSportTvDs(conn, { reference: "checkout:4:0", platformId: 1,
+            platformName: "Sport TV DS", days: 30, db, fetchImpl }), { status: 503 });
+        assert.equal(calls, 1);
     } finally {
         if (oldKey === undefined) delete process.env.SPORT_TV_DS_API_KEY; else process.env.SPORT_TV_DS_API_KEY = oldKey;
         if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret;

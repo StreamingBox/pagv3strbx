@@ -950,26 +950,41 @@
     color: var(--accent);
 }
 
-.sport-tv-ds-brand {
+.sport-tv-ds-lockup {
     display: flex;
     align-items: center;
-    gap: 12px;
-    margin: 16px 0 0;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
 }
 
-.sport-tv-ds-brand img {
-    width: 100px;
-    height: 48px;
+.sport-tv-ds-lockup img,
+.product-detail-logo .sport-tv-ds-lockup img {
+    min-width: 0;
+    width: 0;
+    height: 100%;
+    flex: 1;
     object-fit: contain;
-    padding: 6px;
-    border-radius: 6px;
-    background: #141c2b;
-    filter: grayscale(1);
+    filter: grayscale(1) brightness(1.35);
 }
 
-.sport-tv-ds-brand figcaption {
-    color: var(--muted);
-    font-size: 11px;
+.sport-tv-ds-lockup img:first-child,
+.product-detail-logo .sport-tv-ds-lockup img:first-child {
+    flex: 1.8;
+}
+
+.sport-tv-ds-lockup__divider {
+    height: 35%;
+    width: 1px;
+    flex: 0 0 1px;
+    background: rgba(255, 255, 255, .24);
+}
+
+.product-detail-logo--sport-tv-ds {
+    width: 168px;
+    flex: 0 0 168px;
 }
 
 .product-detail-notice {

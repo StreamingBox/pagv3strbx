@@ -167,6 +167,16 @@ function CatalogLogo({ item, className, fallbackClassName, fallbackStyle }) {
     const candidatesKey = candidates.join("|");
     const spotifyArtwork = getSpotifyPlanArtwork(item);
 
+    if (item?.platformSlug === "sport-tv-ds") {
+        return (
+            <div className="sport-tv-ds-lockup">
+                <img src={candidates[0]} alt="Sport TV DS" />
+                <span className="sport-tv-ds-lockup__divider" aria-hidden="true" />
+                <img src="/platform-logos/win-sports-brand.svg" alt="Win Sports" />
+            </div>
+        );
+    }
+
     return (
         <CatalogLogoImage
             key={candidatesKey}
@@ -330,7 +340,7 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                         {/* Banner de logo — rectangular, fondo de la plataforma */}
                         <div
                             className="catalog-card__banner"
-                            style={{ background: color.bg }}
+                            style={{ background: item.platformSlug === "sport-tv-ds" ? "#090c12" : color.bg }}
                         >
                             <CatalogLogo
                                 item={item}
@@ -506,7 +516,7 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                         </header>
 
                         <div className="product-detail-summary">
-                            <div className="product-detail-logo">
+                            <div className={`product-detail-logo${selectedItem.platformSlug === "sport-tv-ds" ? " product-detail-logo--sport-tv-ds" : ""}`}>
                                 <CatalogLogo item={selectedItem} />
                             </div>
                             <div>
@@ -525,17 +535,6 @@ export default function CatalogGrid({ catalog, buyLoading, onAddToCart, onNotify
                             <ul>
                                 {selectedDetails.map((line, index) => <li key={`${line}-${index}`}><ProductDetailLine>{line}</ProductDetailLine></li>)}
                             </ul>
-                            {selectedItem.platformSlug === "sport-tv-ds" && (
-                                <figure className="sport-tv-ds-brand">
-                                    <img src="/platform-logos/win-sports-brand.svg" alt="Win Sports" />
-                                    <figcaption>
-                                        <a href="https://commons.wikimedia.org/wiki/File:Win_Sports_nuevo_logo.svg" target="_blank" rel="noreferrer">Win Sports</a>
-                                        {" · "}
-                                        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
-                                        {" · escala de grises"}
-                                    </figcaption>
-                                </figure>
-                            )}
                         </div>
 
                         <div className="product-detail-notice">

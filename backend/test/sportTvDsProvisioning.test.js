@@ -78,3 +78,23 @@ test("Sport TV DS delivery includes username, URL and device rule", () => {
     assert.match(message, /https:\/\/sportvds.shop\//);
     assert.match(message, /1 pantalla = 1 dispositivo/);
 });
+
+test("Sport TV DS hides credential-bearing database errors", async () => {
+    const oldKey = process.env.SPORT_TV_DS_API_KEY;
+    const oldSecret = process.env.JWT_ACCESS_SECRET;
+    process.env.SPORT_TV_DS_API_KEY = "fake-test-key";
+    process.env.JWT_ACCESS_SECRET = "x".repeat(40);
+    try {
+        const { db } = setup();
+        const conn = { async query() { throw Object.assign(new Error("test_password"), { sql: "test_password" }); } };
+        const fetchImpl = async () => ({ status: 201, json: async () => ({ username: "test_user",
+            password: "test_password", durationDays: 30, sessionLimit: 1,
+            expiresAt: new Date(Date.now() + 30 * 86400000).toISOString() }) });
+        await assert.rejects(provisionSportTvDs(conn, { reference: "checkout:3:0", platformId: 1,
+            platformName: "Sport TV DS", days: 30, db, fetchImpl }), error =>
+            error.status === 503 && !String(error).includes("test_password") && !error.sql);
+    } finally {
+        if (oldKey === undefined) delete process.env.SPORT_TV_DS_API_KEY; else process.env.SPORT_TV_DS_API_KEY = oldKey;
+        if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret;
+    }
+});

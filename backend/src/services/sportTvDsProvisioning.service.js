@@ -98,10 +98,16 @@ async function provisionSportTvDs(conn, { reference, platformId, platformName, d
         if (Date.parse(access.expiresAt) <= Date.now()) throw unavailable();
     }
 
-    const [account] = await conn.query(`INSERT INTO platform_accounts
-        (platform_id, platform_name, email, password, access_url, status, expires_at)
-        VALUES (?, ?, ?, ?, ?, 'available', ?)`,
-    [platformId, platformName, access.username, access.password, ACCESS_URL, toSqlDateTime(new Date(access.expiresAt))]);
+    let account;
+    try {
+        [account] = await conn.query(`INSERT INTO platform_accounts
+            (platform_id, platform_name, email, password, access_url, status, expires_at)
+            VALUES (?, ?, ?, ?, ?, 'available', ?)`,
+        [platformId, platformName, access.username, access.password, ACCESS_URL, toSqlDateTime(new Date(access.expiresAt))]);
+    } catch {
+        // Database errors can contain the interpolated SQL, including credentials.
+        throw unavailable();
+    }
     const [consumed] = await conn.query(`UPDATE sport_tv_ds_provisions SET status='consumed',
         result_cipher=NULL, result_iv=NULL, result_tag=NULL WHERE provision_key=? AND status='ready'`, [reference]);
     if (consumed.affectedRows !== 1) throw unavailable();

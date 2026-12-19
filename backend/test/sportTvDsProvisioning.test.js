@@ -78,6 +78,50 @@ test("Sport TV DS does not repeat an ambiguous request", async () => {
     }
 });
 
+test("Sport TV DS accepts first-login activation with a stable storefront deadline", async () => {
+    const oldKey = process.env.SPORT_TV_DS_API_KEY;
+    const oldSecret = process.env.JWT_ACCESS_SECRET;
+    process.env.SPORT_TV_DS_API_KEY = "fake-test-key";
+    process.env.JWT_ACCESS_SECRET = "x".repeat(40);
+    try {
+        const { db, conn } = setup();
+        const { addDaysBogotaDateOnly, formatDateOnlyBogota } = require("../src/utils/date");
+        let calls = 0;
+        const options = { reference: "checkout:5:0", platformId: 1, platformName: "Sport TV DS", days: 30, db,
+            fetchImpl: async () => {
+                calls++;
+                return { status: 201, json: async () => ({ username: "BOX404", password: "0042",
+                    role: "user", durationDays: 30, sessionLimit: 1, expiresAt: null, startsOnFirstLogin: true }) };
+            } };
+        const first = await provisionSportTvDs(conn, options);
+        const replay = await provisionSportTvDs(conn, options);
+        assert.equal(calls, 1);
+        assert.deepEqual(first, replay);
+        assert.equal(formatDateOnlyBogota(first.expires_at), addDaysBogotaDateOnly(30));
+    } finally {
+        if (oldKey === undefined) delete process.env.SPORT_TV_DS_API_KEY; else process.env.SPORT_TV_DS_API_KEY = oldKey;
+        if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret;
+    }
+});
+
+test("Sport TV DS rejects an absent expiry without explicit first-login activation", async () => {
+    const oldKey = process.env.SPORT_TV_DS_API_KEY;
+    const oldSecret = process.env.JWT_ACCESS_SECRET;
+    process.env.SPORT_TV_DS_API_KEY = "fake-test-key";
+    process.env.JWT_ACCESS_SECRET = "x".repeat(40);
+    try {
+        const { db, conn, rows } = setup();
+        const options = { reference: "checkout:6:0", platformId: 1, platformName: "Sport TV DS", days: 30, db,
+            fetchImpl: async () => ({ status: 201, json: async () => ({ username: "BOX404", password: "0042",
+                role: "user", durationDays: 30, sessionLimit: 1, expiresAt: null }) }) };
+        await assert.rejects(provisionSportTvDs(conn, options), { status: 503 });
+        assert.equal(rows.get(options.reference).status, "review");
+    } finally {
+        if (oldKey === undefined) delete process.env.SPORT_TV_DS_API_KEY; else process.env.SPORT_TV_DS_API_KEY = oldKey;
+        if (oldSecret === undefined) delete process.env.JWT_ACCESS_SECRET; else process.env.JWT_ACCESS_SECRET = oldSecret;
+    }
+});
+
 test("Sport TV DS delivery includes username, URL and device rule", () => {
     assert.equal(isSportTvDs("sport-tv-ds"), true);
     const message = buildDeliveryMessage({ orderCode: "TEST", results: [{ subscriptionId: 1,

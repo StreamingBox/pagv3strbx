@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const mysql = require("mysql2/promise");
 const { buildDbConfig } = require("../utils/dbConfig");
-const { toSqlDateTime } = require("../utils/date");
+const { addDaysBogotaDateOnly, bogotaDateOnlyToUtcEndOfDay, toSqlDateTime } = require("../utils/date");
 
 const ENDPOINT = "https://sportvds.shop/api/integrations/users";
 const ACCESS_URL = "https://sportvds.shop/";
@@ -54,6 +54,17 @@ function unavailable() {
     return error;
 }
 
+function provisionExpiry(data, days, now = new Date()) {
+    if (data.startsOnFirstLogin === true && data.expiresAt === null) {
+        // The provider starts on first login; the storefront uses its normal
+        // purchase-based contractual deadline, not a claimed provider expiry.
+        return bogotaDateOnlyToUtcEndOfDay(addDaysBogotaDateOnly(days, now)).toISOString();
+    }
+    const expiry = typeof data.expiresAt === "string" ? Date.parse(data.expiresAt) : NaN;
+    if (data.startsOnFirstLogin === true || !Number.isFinite(expiry) || expiry <= now.getTime()) return null;
+    return new Date(expiry).toISOString();
+}
+
 async function provisionSportTvDs(conn, { reference, platformId, platformName, days, db = journal(), fetchImpl = fetch }) {
     const key = apiKey();
     if (!key || !reference || days !== 30) throw unavailable();
@@ -78,12 +89,13 @@ async function provisionSportTvDs(conn, { reference, platformId, platformName, d
             });
             if (response.status !== 201) throw unavailable();
             const data = await response.json();
+            const expiresAt = provisionExpiry(data, days);
             if (typeof data.username !== "string" || !/^[A-Z]{2,6}\d{3}$/.test(data.username)
                 || typeof data.password !== "string" || !/^\d{4}$/.test(data.password)
                 || data.role !== "user"
                 || data.sessionLimit !== 1 || data.durationDays !== days
-                || !Number.isFinite(Date.parse(data.expiresAt)) || Date.parse(data.expiresAt) <= Date.now()) throw unavailable();
-            access = { username: data.username, password: data.password, expiresAt: data.expiresAt };
+                || !expiresAt) throw unavailable();
+            access = { username: data.username, password: data.password, expiresAt };
             const encrypted = encrypt(access, reference);
             await db.query(`UPDATE sport_tv_ds_provisions SET status='ready', result_cipher=?, result_iv=?, result_tag=?
                 WHERE provision_key=? AND status='pending'`, [encrypted.ciphertext, encrypted.iv, encrypted.tag, reference]);

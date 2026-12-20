@@ -71,7 +71,7 @@ describe("AdminInventoryAudit profile actions", () => {
         expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Se conservarán el ID de venta"));
     });
 
-    it("reactivates an eligible disabled sale and exposes its replacement link", async () => {
+    it("reactivates an eligible disabled sale and exposes its original link", async () => {
         const restoreAudit = {
             ...audit,
             rules: [{ platformId: 11, platformName: "Netflix", expectedProfiles: 3 }],
@@ -93,7 +93,7 @@ describe("AdminInventoryAudit profile actions", () => {
         mocks.apiGet.mockImplementation(async (path) => path === "/admin/platforms"
             ? { ok: true, data: [{ id: 11, name: "Netflix", is_active: 1 }] }
             : { ok: true, data: restoreAudit });
-        mocks.apiFetch.mockResolvedValue({ ok: true, data: { ok: true, profileReactivated: true, credentialUrl: "https://strbx.example.test/s/new-token" } });
+        mocks.apiFetch.mockResolvedValue({ ok: true, data: { ok: true, profileReactivated: true, credentialUrl: "https://strbx.example.test/s/original-token" } });
         vi.spyOn(window, "confirm").mockReturnValue(true);
 
         render(<AdminInventoryAudit />);
@@ -105,7 +105,7 @@ describe("AdminInventoryAudit profile actions", () => {
             "/admin/orders/723/reactivate",
             expect.objectContaining({ method: "POST" }),
         ));
-        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("se generará un enlace nuevo"));
-        expect(await screen.findByRole("link", { name: "Abrir enlace nuevo" })).toHaveAttribute("href", "https://strbx.example.test/s/new-token");
+        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("el enlace originales"));
+        expect(await screen.findByRole("link", { name: "Abrir enlace restaurado" })).toHaveAttribute("href", "https://strbx.example.test/s/original-token");
     });
 });

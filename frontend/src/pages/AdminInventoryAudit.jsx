@@ -171,7 +171,7 @@ export default function AdminInventoryAudit() {
     async function disableProfile(row, profile) {
         const key = `${row.platformId}:${row.accountEmail}:${profile.number}`;
         if (!profile.activeSubscriptionId || profile.activeSubscriptionCount !== 1 || disablingProfile) return;
-        if (!window.confirm(`Se deshabilitará el Perfil ${profile.number} de ${row.accountEmail}: finalizará su venta, se marcará atendida y se quitará el enlace de acceso. Se conservarán el ID de venta, el vínculo histórico y los datos. El cliente perderá acceso ahora. ¿Continuar?`)) return;
+        if (!window.confirm(`Se deshabilitará el Perfil ${profile.number} de ${row.accountEmail}: finalizará su venta, se marcará atendida y se suspenderá el enlace de acceso. Se conservarán el ID de venta, el vínculo histórico y los datos. El cliente perderá acceso ahora. ¿Continuar?`)) return;
 
         setDisablingProfile(key);
         setError("");
@@ -193,7 +193,7 @@ export default function AdminInventoryAudit() {
     async function reactivateProfile(row, profile) {
         const key = `${row.platformId}:${row.accountEmail}:${profile.number}`;
         if (!profile.restorableSubscriptionId || disablingProfile || reactivatingProfile) return;
-        if (!window.confirm(`Se reactivará la venta #${profile.restorableSubscriptionId} del Perfil ${profile.number} de ${row.accountEmail}. Se conservará la fecha original, volverá a quedar pendiente en Vencimientos y se generará un enlace nuevo porque el anterior fue eliminado. ¿Continuar?`)) return;
+        if (!window.confirm(`Se reactivará la venta #${profile.restorableSubscriptionId} del Perfil ${profile.number} de ${row.accountEmail}. Se conservarán la fecha y el enlace originales y volverá a quedar pendiente en Vencimientos. ¿Continuar?`)) return;
 
         setReactivatingProfile(key);
         setError("");
@@ -204,7 +204,7 @@ export default function AdminInventoryAudit() {
             if (!result.ok) throw new Error(result.data?.message || "No se pudo reactivar el perfil.");
             await loadAudit(audit?.rules);
             setRestoredCredentialUrl(result.data?.credentialUrl || "");
-            setNotice(`Perfil ${profile.number} reactivado y devuelto a Vencimientos como pendiente. Se creó un enlace nuevo.`);
+            setNotice(`Perfil ${profile.number} reactivado y devuelto a Vencimientos como pendiente. Se restauró el enlace original.`);
         } catch (reactivateError) {
             setError(reactivateError.message || "No se pudo reactivar el perfil.");
         } finally {
@@ -249,7 +249,7 @@ export default function AdminInventoryAudit() {
                     </div>
                 </header>
                 {error && <div className="availability-alert error" role="alert">{error}</div>}
-                {notice && <div className="availability-alert" role="status">{notice}{restoredCredentialUrl && <a className="availability-restored-link" href={restoredCredentialUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} />Abrir enlace nuevo</a>}</div>}
+                {notice && <div className="availability-alert" role="status">{notice}{restoredCredentialUrl && <a className="availability-restored-link" href={restoredCredentialUrl} target="_blank" rel="noreferrer"><ExternalLink size={14} />Abrir enlace restaurado</a>}</div>}
                 {settingsOpen && <section className="availability-settings" aria-label="Configuración de perfiles">
                     <h2>Perfiles por cuenta</h2>
                     <div className="availability-rules">{rules.map((rule) => <div key={rule.platformId}>
@@ -309,7 +309,7 @@ export default function AdminInventoryAudit() {
                             {profile.state === "occupied" && profile.expiresAt && <small>Vence: {formatDateOnlyDisplay(profile.expiresAt)}</small>}
                             {profile.state === "unavailable" && profile.lastDisabledAt && <small>Último cambio de estado: {formatDateOnlyDisplay(profile.lastDisabledAt)}</small>}
                             {canDisable && <button className="availability-profile-disable" disabled={Boolean(disablingProfile || reactivatingProfile)} title="Finaliza la venta, retira el enlace y conserva el ID y el historial" onClick={() => disableProfile(row, profile)}><Power size={14} />{disablingProfile === disableKey ? "Deshabilitando..." : "Deshabilitar perfil"}</button>}
-                            {canReactivate && <button className="availability-profile-reactivate" disabled={Boolean(disablingProfile || reactivatingProfile)} title="Vuelve a dejar la venta pendiente en Vencimientos y crea un enlace nuevo" onClick={() => reactivateProfile(row, profile)}><RotateCcw size={14} />{reactivatingProfile === disableKey ? "Reactivando..." : "Reactivar y restaurar link"}</button>}
+                            {canReactivate && <button className="availability-profile-reactivate" disabled={Boolean(disablingProfile || reactivatingProfile)} title="Vuelve a dejar la venta pendiente en Vencimientos y restaura el enlace original" onClick={() => reactivateProfile(row, profile)}><RotateCcw size={14} />{reactivatingProfile === disableKey ? "Reactivando..." : "Reactivar y restaurar link"}</button>}
                         </article>;
                     })}</div><div className="availability-profile-legend" aria-label="Leyenda de estados de perfil"><span className="occupied">Ocupado</span><span className="review">Por revisar</span><span className="free">Libre</span><span className="unavailable">Deshabilitado</span><span className="replaced">Reemplazado</span></div></td></tr>}</Fragment>;
                 })}</tbody></table></div>}

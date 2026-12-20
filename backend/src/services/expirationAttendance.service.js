@@ -1,8 +1,16 @@
-const { insertCredentialLinkWithRetry } = require("../utils/tokens");
 const { BOGOTA_TODAY_SQL } = require("../utils/date");
 
 const DISABLE_REASON = "Deshabilitacion automatica al atender vencimiento";
 const LEGACY_RELEASE_REASON = "Liberacion automatica al marcar vencimiento como atendido";
+
+async function suspendExpirationLinks(conn, subscriptionId, adminUserId) {
+    await conn.query(
+        `UPDATE credential_links
+            SET revoked_at = UTC_TIMESTAMP(), revoked_by_user_id = ?, expiration_suspended = 1
+          WHERE subscription_id = ? AND revoked_at IS NULL`,
+        [adminUserId || null, subscriptionId]
+    );
+}
 
 function httpError(message, status, code) {
     const error = new Error(message);
@@ -58,7 +66,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
               WHERE id = ?`,
             [subscriptionId]
         );
-        await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
+        await suspendExpirationLinks(conn, subscriptionId, adminUserId);
         return { isAttended: true, profileDisabled: false, alreadyAttended: wasAttended };
     }
 
@@ -103,7 +111,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
               WHERE id = ?`,
             [subscriptionId]
         );
-        await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
+        await suspendExpirationLinks(conn, subscriptionId, adminUserId);
         if (!["inactive", "disabled", "down"].includes(String(account.status || "").toLowerCase())) {
             await conn.query("UPDATE platform_accounts SET status = 'expired' WHERE id = ?", [accountId]);
         }
@@ -160,7 +168,7 @@ async function attendExpiration(conn, { subscriptionId, adminUserId, isAttended 
         "UPDATE platform_accounts SET status = ? WHERE id = ?",
         [accountStatus, accountId]
     );
-    await conn.query("DELETE FROM credential_links WHERE subscription_id = ?", [subscriptionId]);
+    await suspendExpirationLinks(conn, subscriptionId, adminUserId);
 
     return {
         isAttended: true,
@@ -252,18 +260,27 @@ async function reactivateDisabledExpiration(conn, { subscriptionId, adminUserId,
     }
 
     const [links] = await conn.query(
-        `SELECT token
+        `SELECT id, token, revoked_at, expiration_suspended
            FROM credential_links
-          WHERE subscription_id = ? AND revoked_at IS NULL
+          WHERE subscription_id = ? AND (revoked_at IS NULL OR expiration_suspended = 1)
           ORDER BY id DESC
           LIMIT 1
           FOR UPDATE`,
         [subscriptionId]
     );
-    const token = links[0]?.token || await insertCredentialLinkWithRetry(conn, {
-        subscriptionId,
-        createdByUserId: adminUserId,
-    });
+    const link = links[0];
+    if (!link?.token) {
+        throw httpError("El enlace original ya no está disponible. No se generó otro; requiere revisión manual.", 409, "ORIGINAL_LINK_MISSING");
+    }
+    if (Number(link.expiration_suspended) === 1) {
+        await conn.query(
+            `UPDATE credential_links
+                SET revoked_at = NULL, revoked_by_user_id = NULL, expiration_suspended = 0
+              WHERE id = ? AND subscription_id = ? AND expiration_suspended = 1`,
+            [link.id, subscriptionId]
+        );
+    }
+    const token = link.token;
 
     const [subscriptionUpdate] = await conn.query(
         `UPDATE subscriptions

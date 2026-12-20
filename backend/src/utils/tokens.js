@@ -11,9 +11,9 @@ async function cleanupExpiredCredentialLinks(connOrPool) {
         `DELETE cl
            FROM credential_links cl
            LEFT JOIN subscriptions s ON s.id = cl.subscription_id
-           WHERE s.id IS NULL
+           WHERE COALESCE(cl.expiration_suspended, 0) = 0 AND (s.id IS NULL
               OR s.status <> 'active'
-              OR DATE(s.expires_at) < ${BOGOTA_TODAY_SQL}`
+              OR DATE(s.expires_at) < ${BOGOTA_TODAY_SQL})`
     );
     return Number(result?.affectedRows || 0);
 }

@@ -198,8 +198,8 @@ router.patch("/admin/links/:id/revoke", requireAuth, requireRole("admin"), async
 
         const [result] = await pool.query(
             `UPDATE credential_links
-                SET revoked_at = UTC_TIMESTAMP(), revoked_by_user_id = ?
-              WHERE id = ? AND revoked_at IS NULL`,
+                SET revoked_at = UTC_TIMESTAMP(), revoked_by_user_id = ?, expiration_suspended = 0
+              WHERE id = ? AND (revoked_at IS NULL OR expiration_suspended = 1)`,
             [req.user.id, id]
         );
 
@@ -219,7 +219,7 @@ router.patch("/admin/links/:id/reactivate", requireAuth, requireRole("admin"), a
 
         const [result] = await pool.query(
             `UPDATE credential_links
-                SET revoked_at = NULL, revoked_by_user_id = NULL
+                SET revoked_at = NULL, revoked_by_user_id = NULL, expiration_suspended = 0
               WHERE id = ?`,
             [id]
         );

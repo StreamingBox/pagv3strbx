@@ -175,7 +175,6 @@ router.get("/s/:token", shareJsonCredentialLimiter, async (req, res) => {
     const expired = isStoredDateOnlyExpired(r.expires_at);
     const statusOk = r.status === "active";
     if (expired || !statusOk) {
-      pool.query("DELETE FROM credential_links WHERE token = ?", [token]).catch(() => {});
       if (wantsJson(req)) {
         return res.status(403).json({ ok: false, error: "Este link ya expiró." });
       }

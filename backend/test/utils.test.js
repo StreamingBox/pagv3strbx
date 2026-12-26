@@ -158,6 +158,7 @@ test("renewal eligibility uses Bogota day for real account datetimes", () => {
 test("code lookup maps the ChatGPT personal product to ChatGPT codes", () => {
     assert.equal(toCodeSlug("Chat Gpt, cuenta personal solo un dispositivo"), "chatgpt");
     assert.equal(toCodeSlug("chat-gpt-cuenta-personal-solo-un-dispositivo"), "chatgpt");
+    assert.equal(toCodeSlug("Crunchy Roll"), "crunchyroll");
 });
 
 test("code lookup extracts the current Spanish ChatGPT temporary code email", () => {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { apiGet, apiLogout } from "../api/api";
+import { apiGet, apiLogout, apiPost } from "../api/api";
 import { useAuth } from "../context/AuthContext.jsx";
 import Codes from "./Codes.jsx";
 
@@ -20,6 +20,16 @@ describe("YouTube subscription lookup feedback", () => {
             data: { message: "No se encontro una suscripcion valida de YouTube para este usuario." },
         });
         apiLogout.mockResolvedValue({ ok: true });
+        apiPost.mockResolvedValue({
+            ok: true,
+            data: {
+                ok: true,
+                orderNumber: 9736,
+                platform: "Crunchyroll",
+                type: "approval",
+                message: "Ya se aprobó tu ingreso en Crunchyroll. Refresca la pestaña del dispositivo para continuar.",
+            },
+        });
     });
 
     it.each([
@@ -52,5 +62,21 @@ describe("YouTube subscription lookup feedback", () => {
         fireEvent.click(await screen.findByRole("button", { name: "Sí, solicitar" }));
 
         expect(await screen.findByText("No se encontró el pedido.")).toBeInTheDocument();
+    });
+
+    it("requests only Crunchyroll approval and shows the refresh instruction", async () => {
+        useAuth.mockReturnValue({ user: { id: 1, role: "admin" }, setUser: vi.fn() });
+        render(<MemoryRouter><Codes /></MemoryRouter>);
+
+        fireEvent.change(screen.getByPlaceholderText("#12345"), { target: { value: "9736" } });
+        fireEvent.click(screen.getByRole("button", { name: "Aprobar ingreso" }));
+
+        await waitFor(() => expect(apiPost).toHaveBeenCalledWith(
+            "/api/codes/crunchyroll/request",
+            { orderNumber: "9736", action: "approve" },
+            { timeoutMs: 95000 },
+        ));
+        expect(await screen.findByText("Ingreso aprobado")).toBeInTheDocument();
+        expect(screen.getByText("Ya se aprobó tu ingreso en Crunchyroll. Refresca la pestaña del dispositivo para continuar.")).toBeInTheDocument();
     });
 });

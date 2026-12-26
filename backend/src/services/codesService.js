@@ -1,6 +1,7 @@
 // BACKEND: pagv2strbx/src/services/codesService.js
 
 const { fetchCodeFromGmail, fetchDisneyCodeFromGmail, fetchAppleTvCodeFromGmail } = require("./gmailCodeService");
+const { fetchCrunchyrollApprovalFromGmail } = require("./crunchyrollApprovalService");
 const { fetchNetflixFlow } = require("./netflixFlowService");
 const { credFingerprint } = require("../utils/credFingerprint");
 const {
@@ -638,6 +639,12 @@ async function requestCodeForOrder({ orderNumber, platformSlug, user, action = "
                 20000,
                 "Tiempo de espera agotado consultando Apple TV/Gmail."
             );
+        } else if (requestedSlug === "crunchyroll" && normalizedAction === "approve") {
+            fetchingResult = await withTimeout(
+                fetchCrunchyrollApprovalFromGmail({ toEmail: soldAccountEmail }),
+                25000,
+                "Tiempo de espera agotado confirmando el ingreso en Crunchyroll."
+            );
         } else {
             fetchingResult = await withTimeout(
                 fetchCodeFromGmail({
@@ -681,6 +688,8 @@ async function requestCodeForOrder({ orderNumber, platformSlug, user, action = "
             "imap_error",
             "imap_timeout",
             "imap_tls_error",
+            "approval_mailbox_error",
+            "approval_request_failed",
         ]);
         const disneyBlockedStatuses = new Set([
             "device_already_entered",
@@ -723,12 +732,15 @@ async function requestCodeForOrder({ orderNumber, platformSlug, user, action = "
     const responseBody = {
         ok: true,
         orderNumber: Number(orderNumber),
-        platform: requestedSlug === "appletv" ? "Apple TV" : requestedSlug,
+        platform: requestedSlug === "appletv" ? "Apple TV" : requestedSlug === "crunchyroll" ? "Crunchyroll" : requestedSlug,
         type: fetchingResult.type || "code",
     };
 
     if (["approval", "approval_link"].includes(fetchingResult.type)) {
         responseBody.deviceName = fetchingResult.deviceName;
+        if (requestedSlug === "crunchyroll") {
+            responseBody.message = "Ya se aprobó tu ingreso en Crunchyroll. Refresca la pestaña del dispositivo para continuar.";
+        }
         if (fetchingResult.type === "approval_link") {
             responseBody.approvalUrl = fetchingResult.approvalUrl;
             responseBody.message = "Abre Netflix para confirmar el dispositivo.";

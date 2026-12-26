@@ -14,6 +14,7 @@ const PLATFORMS = [
     { slug: "netflix", logoSlug: "netflix", label: "Netflix", icon: "🎬", accent: "#e50914", bg: "rgba(229,9,20,0.12)", border: "rgba(229,9,20,0.3)" },
     { slug: "prime", logoSlug: "prime-video", label: "Prime Video", icon: "📦", accent: "#00a8e1", bg: "rgba(0,168,225,0.12)", border: "rgba(0,168,225,0.3)" },
     { slug: "disney", logoSlug: "disney", label: "Disney+", icon: "✨", accent: "#1d4ed8", bg: "rgba(29,78,216,0.12)", border: "rgba(29,78,216,0.3)" },
+    { slug: "crunchyroll", logoSlug: "Crunchyroll", label: "Crunchyroll", icon: "◉", accent: "#f47521", bg: "rgba(244,117,33,0.12)", border: "rgba(244,117,33,0.3)" },
     { slug: "appletv", logoSlug: "apple-tv", label: "Apple TV", icon: "A", accent: "#a3a3a3", bg: "rgba(163,163,163,0.12)", border: "rgba(163,163,163,0.3)" },
     { slug: "youtube-premium-totp", logoSlug: "youtube-music", label: "YouTube", icon: "▶", accent: "#ff0033", bg: "rgba(255,0,51,0.12)", border: "rgba(255,0,51,0.3)" },
 ];
@@ -463,6 +464,7 @@ export default function Codes() {
                                     {DISPLAY_PLATFORMS.map(p => {
                                         const isActive = activePlatform === p.slug;
                                         const isNetflix = p.slug === "netflix";
+                                        const isCrunchyroll = p.slug === "crunchyroll";
                                         const isYoutubeTotp = p.slug === "youtube-premium-totp";
                                         const isDisney = p.slug === "disney";
                                         const isLoading = String(loadingSlug || "").startsWith(`${p.slug}:`);
@@ -470,7 +472,7 @@ export default function Codes() {
                                             <motion.div key={p.slug}
                                                 whileHover={canSearch ? { scale: 1.03, boxShadow: `0 0 20px ${p.accent}40`, borderColor: p.accent } : {}}
                                                 whileTap={{ scale: canSearch ? 0.97 : 1 }}
-                                                onClick={() => !isNetflix && handlePlatformClick(p.slug)}
+                                                onClick={() => !isNetflix && handlePlatformClick(p.slug, isCrunchyroll ? "approve" : "code")}
                                                 style={{
                                                     display: "flex", flexDirection: "column", alignItems: "center", gap: 8,
                                                     padding: "16px 8px", borderRadius: 14,
@@ -506,13 +508,13 @@ export default function Codes() {
                                                 <span style={{ fontSize: 12, fontWeight: 800, color: isActive ? p.accent : "var(--text)", lineHeight: 1.15, letterSpacing: "0.2px", textAlign: "center" }}>
                                                     {isLoading ? "..." : p.label}
                                                 </span>
-                                                {isNetflix ? (
-                                                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6, width: "100%", marginTop: 2 }}>
-                                                        {[
+                                                {isNetflix || isCrunchyroll ? (
+                                                    <div style={{ display: "grid", gridTemplateColumns: isNetflix ? "repeat(3, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 6, width: "100%", marginTop: 2 }}>
+                                                        {(isNetflix ? [
                                                             { action: "code", label: "Inicio" },
                                                             { action: "approve", label: "Aprobar" },
                                                             { action: "temporary", label: "Temporal" },
-                                                        ].map(item => {
+                                                        ] : [{ action: "approve", label: "Aprobar ingreso" }]).map(item => {
                                                             const activeAction = loadingSlug === `${p.slug}:${item.action}`;
                                                             return (
                                                                 <button
@@ -527,7 +529,7 @@ export default function Codes() {
                                                                         height: 30,
                                                                         borderRadius: 9,
                                                                         border: `1px solid ${activeAction ? p.accent : p.border}`,
-                                                                        background: activeAction ? "rgba(229,9,20,0.18)" : "rgba(255,255,255,0.03)",
+                                                                        background: activeAction ? `${p.accent}30` : "rgba(255,255,255,0.03)",
                                                                         color: activeAction ? p.accent : "var(--text)",
                                                                         fontFamily: "var(--font)",
                                                                         fontSize: 10,
@@ -618,9 +620,13 @@ export default function Codes() {
                                         {data.type === "approval" ? (
                                             <div style={{ background: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.3)", borderRadius: 10, padding: "16px", display: "flex", flexDirection: "column", gap: 6, alignItems: "center", textAlign: "center" }}>
                                                 <div style={{ width: 40, height: 40, borderRadius: "50%", background: "linear-gradient(135deg,#10b981,#059669)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, boxShadow: "0 0 20px rgba(16,185,129,0.3)", marginBottom: 4 }}>✅</div>
-                                                <div style={{ fontSize: 15, fontWeight: 800, color: "#10b981", letterSpacing: "-0.3px" }}>Dispositivo Aprobado</div>
-                                                <div style={{ fontSize: 12, color: "var(--text)", fontWeight: 600 }}>Has autorizado el inicio de sesión para:</div>
-                                                <div style={{ fontSize: 13, color: "var(--accent)", fontWeight: 800, background: "rgba(13,166,242,0.1)", padding: "4px 10px", borderRadius: 6, marginTop: 4 }}>{data.deviceName || "Tu Dispositivo"}</div>
+                                                <div style={{ fontSize: 15, fontWeight: 800, color: "#10b981" }}>{data.platform === "Crunchyroll" ? "Ingreso aprobado" : "Dispositivo Aprobado"}</div>
+                                                {data.platform === "Crunchyroll" ? (
+                                                    <div role="status" aria-live="polite" style={{ fontSize: 12, color: "var(--text)", fontWeight: 600 }}>{data.message}</div>
+                                                ) : <>
+                                                    <div style={{ fontSize: 12, color: "var(--text)", fontWeight: 600 }}>Has autorizado el inicio de sesión para:</div>
+                                                    <div style={{ fontSize: 13, color: "var(--accent)", fontWeight: 800, background: "rgba(13,166,242,0.1)", padding: "4px 10px", borderRadius: 6, marginTop: 4 }}>{data.deviceName || "Tu Dispositivo"}</div>
+                                                </>}
                                             </div>
                                         ) : (
                                             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
